@@ -2486,3 +2486,31 @@ body.theme-light .rt-empty-ic { opacity: .8; }
    state, and three buttons that can appear at once */
 #dg-update { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; max-width: 100%; min-width: 0; }
 #dg-update .dg-up-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; min-width: 0; }
+
+/* ---------- watchlist switcher (ROUND310 / roadmap P1-01) ---------- */
+.wl-switcher {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: transparent; border: 0; cursor: pointer; padding: 2px 4px;
+  border-radius: 4px; font: inherit; color: var(--text); max-width: 150px;
+}
+.wl-switcher:hover { background: var(--panel2); }
+#wl-switcher-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-sw-caret { font-size: 9px; opacity: .7; flex: 0 0 auto; }
+
+/* ---- P1-02/P1-04: per-row alert bell + drag handle ---- */
+.wl-bell {
+  background: transparent; border: 0; color: var(--text-dim); cursor: pointer;
+  padding: 1px; display: flex; opacity: 0; transition: opacity .1s;
+}
+.wl-row:hover .wl-bell, .wl-bell.armed { opacity: 1; }
+.wl-bell.armed { color: var(--yellow); }
+.wl-bell svg { width: 13px; height: 13px; }
+/* dragging a row to reorder (Sort = manual) */
+.wl-row.wl-dragging { opacity: .45; }
+.wl-row.wl-drop-before { box-shadow: inset 0 2px 0 var(--blue); }
+.wl-row.wl-drop-after { box-shadow: inset 0 -2px 0 var(--blue); }
+
+/* ROUND310 (P1-03): the Alerts column cell */
+.wl-c-alerts { display: flex; align-items: center; justify-content: center; }
+.wl-c-alerts svg { width: 12px; height: 12px; }
+.wl-c-alerts.wl-alert-on { color: var(--yellow); }

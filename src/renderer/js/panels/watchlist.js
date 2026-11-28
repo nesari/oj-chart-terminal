@@ -26,17 +26,19 @@
 import { U } from '../core/util.js';
 import { icon } from '../ui/icons.js';
 import { App } from '../../../core/state.js';
+import { Log } from '../../../core/logger.js';
 import { priceDigits } from '../../../core/feed.js';
 import { Manager } from '../chart/manager.js';
 import { Toolbar } from '../chart/toolbar.js';
 import { UI } from '../drawing/ui.js';
+import { WatchlistLists as Watchlists } from './watchlist-lists.js';
 
 const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, open: false, ref: {} };
 
   /* ROUND131 view config (TV "Table view" dropdown):
      table mode + per-column visibility + symbol display (logo/title) */
   Watchlist.view = Object.assign(
-    { table: false, last: true, chg: true, chgpct: true, vol: false, ext: false,
+    { table: false, last: true, chg: true, chgpct: true, vol: false, ext: false, alerts: false,
       logo: true, title: 'symbol' },
     U.lsGet('mt5_wl_tv', {})
   );
@@ -145,6 +147,44 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
   Watchlist.init = function () {
     const addBtn = document.getElementById('wl-add-btn');
     addBtn.innerHTML = icon('plus');
+    /* ROUND310 (roadmap P1-01): load the named lists and paint the switcher
+       BEFORE anything reads App.watchlist, so the panel opens on the list the
+       user last used. */
+    try {
+      Watchlists.load();
+      renderSwitcher();
+      const sw = document.getElementById('wl-switcher');
+      if (sw) sw.addEventListener('click', openSwitcher);
+    } catch (e) { Log.warn('panel', 'watchlist lists failed to load', e) }
+
+    /* ROUND310 (roadmap P1-04): keyboard on the panel.
+       - Delete removes the row under focus/mouse-over (the selected row), which
+         is what every list UI does; it is ignored while typing (BUG-103 rule).
+       - a printable key starts a type-ahead filter; Escape clears it.
+       Both are scoped to the panel being open, so they never hijack the chart. */
+    document.addEventListener('keydown', (e) => {
+      if (!Watchlist.open) return;
+      if (U.isTyping && U.isTyping(e.target)) return;
+      if (document.querySelector('.dialog-backdrop:not(.hidden)')) return;
+      if (e.key === 'Escape' && Watchlist._filter) {
+        Watchlist._filter = '';
+        render();
+        return;
+      }
+      if (e.key === 'Delete' && Watchlist._selSym) {
+        const sym = Watchlist._selSym;
+        Watchlist._selSym = null;
+        Watchlist.remove(sym);
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && /[a-zA-Z0-9.]/.test(e.key)) {
+        Watchlist._filter = (Watchlist._filter || '') + e.key;
+        render();
+      } else if (e.key === 'Backspace' && Watchlist._filter) {
+        Watchlist._filter = Watchlist._filter.slice(0, -1);
+        render();
+      }
+    });
     addBtn.addEventListener('click', () => {
       const row = document.getElementById('wl-add-row');
       row.classList.toggle('hidden');
@@ -199,6 +239,10 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
           colRow('chgpct', 'Change %');
           colRow('vol', 'Volume');
           colRow('ext', 'Extended Hours');
+          /* ROUND310 (roadmap P1-03): the Alerts column shows whether the row is
+             being watched — the only place in the panel that says so besides the
+             bell hover state. */
+          colRow('alerts', 'Alerts');
           U.el('div', 'wl-m-cap', p).textContent = 'Symbol display';
           /* Logo is a checkbox; the title is a Symbol/Name radio pair */
           const lg = U.el('button', 'wl-m-item', p);
@@ -303,7 +347,12 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
   /* the display order — "manual" keeps the persisted order, everything else
      sorts a COPY (add/remove keep working on the real list) */
   function ordered() {
-    const list = App.watchlist.slice();
+    let list = App.watchlist.slice();
+    /* ROUND310 (roadmap P1-04): a type-ahead filter over the visible list. It is
+       applied AFTER the sort so the order the user picked is preserved inside
+       the matches; `Watchlist._filter` is the query, cleared on Escape. */
+    const q = String(Watchlist._filter || '').toLowerCase();
+    if (q) list = list.filter((s) => s.toLowerCase().includes(q));
     const px = (s) => (Watchlist.prices[s] != null ? Watchlist.prices[s] : null);
     const chg = (s) => {
       const r = Watchlist.ref[s];
@@ -327,6 +376,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
     if (V.chgpct) c.push('chgpct');
     if (V.vol) c.push('vol');
     if (V.ext) c.push('ext');
+    if (V.alerts) c.push('alerts');
     return c;
   }
 
@@ -365,7 +415,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
       /* table header row sharing the SAME grid template as the body rows */
       const cols = columns();
       const head = U.el('div', 'wl-row wl-head wl-thead', list);
-      const labels = { sym: 'Symbol', last: 'Last', chg: 'Chg', chgpct: 'Chg%', vol: 'Vol', ext: 'Ext' };
+      const labels = { sym: 'Symbol', last: 'Last', chg: 'Chg', chgpct: 'Chg%', vol: 'Vol', ext: 'Ext', alerts: 'Alerts' };
       for (const c of cols) U.el('span', 'wl-c wl-c-' + c, head).textContent = labels[c];
       applyGrid(head, cols);
     }
@@ -392,7 +442,8 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
           `<span class="wl-c wl-c-chg">\u2014</span>` +
           `<span class="wl-c wl-c-chgpct">\u2014</span>` +
           `<span class="wl-c wl-c-vol">\u2014</span>` +
-          `<span class="wl-c wl-c-ext">\u2014</span>`;
+          `<span class="wl-c wl-c-ext">\u2014</span>` +
+          `<span class="wl-c wl-c-alerts">\u2014</span>`;
         applyGrid(row, cols);
         if (logoVisible) {
           const lgEl = row.querySelector('.wl-logo');
@@ -429,9 +480,98 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
         }
       }
       if (App.activePane && App.activePane.symbol === sym) row.classList.add('active');
+      /* ROUND310 (roadmap P1-04): drag to reorder, but only in Manual sort —
+         dragging a sorted list would look like it worked and then snap back on
+         the next tick, because the sort order owns the row order. */
+      row.draggable = Watchlist.sort === 'manual';
+      if (row.draggable) {
+        row.addEventListener('dragstart', (e) => {
+          Watchlist._dragSym = sym;
+          row.classList.add('wl-dragging');
+          try { e.dataTransfer.setData('text/plain', sym); e.dataTransfer.effectAllowed = 'move'; } catch (er) {}
+        });
+        row.addEventListener('dragend', () => {
+          row.classList.remove('wl-dragging');
+          for (const r of document.querySelectorAll('.wl-row')) {
+            r.classList.remove('wl-drop-before', 'wl-drop-after');
+          }
+          Watchlist._dragSym = null;
+        });
+        row.addEventListener('dragover', (e) => {
+          if (!Watchlist._dragSym || Watchlist._dragSym === sym) return;
+          e.preventDefault();
+          const rect = row.getBoundingClientRect();
+          const after = (e.clientY - rect.top) > rect.height / 2;
+          row.classList.toggle('wl-drop-before', !after);
+          row.classList.toggle('wl-drop-after', after);
+        });
+        row.addEventListener('dragleave', () => {
+          row.classList.remove('wl-drop-before', 'wl-drop-after');
+        });
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const from = Watchlist._dragSym;
+          if (!from || from === sym) return;
+          const list = App.watchlist.slice();
+          const to = list.indexOf(sym);
+          if (to < 0) return;
+          const rect = row.getBoundingClientRect();
+          const after = (e.clientY - rect.top) > rect.height / 2;
+          const target = after ? to + 1 : to;
+          if (Watchlists && Watchlists.active()) {
+            /* remove-then-insert: move() works on the index BEFORE removal, so
+               count the shift when the source was earlier in the list */
+            const fromIdx = list.indexOf(from);
+            const adj = fromIdx < target ? target - 1 : target;
+            Watchlists.move(from, adj);
+          }
+          render();
+        });
+      }
       row.addEventListener('click', () => {
+        Watchlist._selSym = sym;
         if (App.activePane) Manager.setSymbol(App.activePane, sym);
         Watchlist.highlightActive();
+      });
+      row.addEventListener('mouseenter', () => { Watchlist._selSym = sym; });
+      /* ROUND310: right-click a row for the actions that belong to the row.
+         The chart has its own menu; a row menu that mirrored it would be noise. */
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!Toolbar || !Toolbar.popupAt) return;
+        Toolbar.popupAt(e.clientX, e.clientY, (p) => {
+          const mk = (label, iconName, fn) => {
+            const it = U.el('button', 'pu-item', p);
+            it.innerHTML = `<span class="ic">${icon(iconName)}</span><span>${U.esc(label)}</span>`;
+            it.addEventListener('click', () => { Toolbar.closePopup(); fn(); });
+          };
+          mk('Create alert…', 'bell', () => {
+            if (Toolbar.openAlertDialog) Toolbar.openAlertDialog(sym);
+          });
+          mk('Open in this chart', 'candles', () => {
+            if (App.activePane) Manager.setSymbol(App.activePane, sym);
+          });
+          mk('Open in a new tab', 'layout2v', () => {
+            /* `Tabs` has `newFromPicker()` (a symbol picker), not a
+               symbol-taking constructor — so open a tab, then point its pane at
+               this symbol. Guessing a `newWithSymbol` API would have been a dead
+               menu row. */
+            try {
+              const T = (typeof window !== 'undefined' && window.__app && window.__app.Tabs) || null;
+              if (T && T.newFromPicker) T.newFromPicker();
+              setTimeout(() => { if (App.activePane) Manager.setSymbol(App.activePane, sym); }, 400);
+            } catch (er) {
+              if (App.activePane) Manager.setSymbol(App.activePane, sym);
+            }
+          });
+          mk('Copy symbol', 'doc', () => {
+            try { navigator.clipboard.writeText(sym); } catch (er) {}
+            if (UI && UI.toast) UI.toast('Copied ' + sym, 'ok');
+          });
+          U.el('div', 'pu-sep', p);
+          mk('Remove from list', 'trash', () => Watchlist.remove(sym));
+        });
       });
       const del = U.el('button', 'wl-del', row);
       del.innerHTML = icon('x');
@@ -439,6 +579,39 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
       del.addEventListener('click', (e) => {
         e.stopPropagation();
         Watchlist.remove(sym);
+      });
+      /* ROUND310 (roadmap P1-02): a bell per row, so an alert for a symbol is
+         one click away instead of "switch to the chart, then right-click". The
+         bell turns yellow when that symbol already has an armed alert, which is
+         the only indication in the panel that the row is being watched. */
+      const bell = U.el('button', 'wl-bell', row);
+      bell.type = 'button';
+      bell.innerHTML = icon('bell');
+      /* `alerts.js` imports THIS module (for lastPrice), so importing it back at
+         module scope would close an import cycle. Resolve lazily at click time
+         through the app facade — the same pattern as R306's menu. */
+      const alertsApi = () => {
+        try { return (typeof window !== 'undefined' && window.__app && window.__app.Alerts) || null; }
+        catch (e) { return null; }
+      };
+      const hasAlert = (() => {
+        try {
+          const A = alertsApi();
+          const list = (A && A.list) || [];
+          return list.some((a) => a && a.symbol === sym && a.armed !== false);
+        } catch (e) { return false; }
+      })();
+      if (hasAlert) bell.classList.add('armed');
+      bell.title = hasAlert ? `Alert armed for ${sym}` : `Create alert for ${sym}`;
+      bell.addEventListener('click', (e) => {
+        e.stopPropagation();
+        /* openAlertDialog presets the symbol; the price is left for the user to
+           pick (a row click cannot know which level they have in mind). */
+        if (Toolbar && Toolbar.openAlertDialog) Toolbar.openAlertDialog(sym);
+        else {
+          const A = alertsApi();
+          if (A && A.openAlertDialog) A.openAlertDialog(sym);
+        }
       });
       Watchlist.updateRow(sym);
     }
@@ -457,7 +630,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
      Numeric tracks are minmax so narrow panels compress gracefully. */
   function applyGrid(el, cols) {
     const w = { sym: 'minmax(56px, 1fr)', last: 'minmax(56px, 72px)', chg: 'minmax(48px, 60px)',
-      chgpct: 'minmax(44px, 52px)', vol: '54px', ext: '44px' };
+      chgpct: 'minmax(44px, 52px)', vol: '54px', ext: '44px', alerts: '38px' };
     el.style.gridTemplateColumns = cols.map((c) => w[c]).join(' ');
   }
 
@@ -489,6 +662,14 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
       set('.wl-c-chgpct', chgPct != null ? U.esc((chgPct >= 0 ? '+' : '\u2212') + Math.abs(chgPct).toFixed(2) + '%') : '\u2014', dirCls);
       set('.wl-c-vol', ref ? U.esc(fmtVol(ref.vol)) : '\u2014');
       set('.wl-c-ext', '\u2014'); /* extended hours: no feed source yet */
+    /* ROUND310 (P1-03): the Alerts column shows a bell when the row is watched. */
+    try {
+      const A = (typeof window !== 'undefined' && window.__app && window.__app.Alerts) || null;
+      const armed = !!(A && Array.isArray(A.list) && A.list.some((a) => a && a.symbol === sym && a.armed !== false));
+      set('.wl-c-alerts', armed ? icon('bell') : '\u2014');
+      const ce = row.querySelector('.wl-c-alerts');
+      if (ce) ce.classList.toggle('wl-alert-on', armed);
+    } catch (e) {}
       row.title = stale ? 'no ticks — market closed' : '';
       return;
     }
@@ -518,12 +699,15 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
   Watchlist.add = function (sym) {
     sym = sym.toUpperCase().trim();
     if (!sym || App.watchlist.includes(sym)) return;
-    App.watchlist.push(sym);
-    U.lsSet('mt5_watchlist', App.watchlist);
+    /* ROUND310: the symbols belong to the ACTIVE named list (watchlist-lists
+       mirrors them onto App.watchlist for every other reader). */
+    if (Watchlists && Watchlists.active()) Watchlists.addSymbol(sym);
+    else { App.watchlist.push(sym); U.lsSet('mt5_watchlist', App.watchlist); }
     /* BUG-013: added while the panel is open => subscribe immediately */
     if (Watchlist.open && Manager.acquireSub) Manager.acquireSub(sym);
     if (Watchlist.open) Watchlist.fetchRefs();
     render();
+    renderSwitcher();
   };
 
   /* UX FIX: removal used to be instant + permanent (one misclick on the row
@@ -534,27 +718,133 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
   Watchlist.remove = function (sym) {
     const idx = App.watchlist.indexOf(sym);
     if (idx === -1) return;
-    App.watchlist = App.watchlist.filter((s) => s !== sym);
-    U.lsSet('mt5_watchlist', App.watchlist);
+    /* ROUND310: remove from the ACTIVE named list; App.watchlist follows. */
+    if (Watchlists && Watchlists.active()) Watchlists.removeSymbol(sym);
+    else { App.watchlist = App.watchlist.filter((s) => s !== sym); U.lsSet('mt5_watchlist', App.watchlist); }
     /* BUG-013: a row removed while the panel is open releases its sub */
     if (Watchlist.open && Manager.releaseSub) Manager.releaseSub(sym);
     delete Watchlist.prices[sym]; delete Watchlist.ba[sym]; delete Watchlist.ref[sym];
     delete Watchlist.dir[sym]; delete Watchlist._dirty[sym]; delete Watchlist._lastTickAt[sym];
     render();
+    renderSwitcher();
     if (UI && UI.toast) {
       UI.toast(`Removed <b>${U.esc(sym)}</b> from watchlist`, null, {
         actionLabel: 'Undo',
         onAction: () => {
           if (App.watchlist.includes(sym)) return; /* re-added another way meanwhile */
-          App.watchlist.splice(Math.min(idx, App.watchlist.length), 0, sym);
-          U.lsSet('mt5_watchlist', App.watchlist);
+          if (Watchlists && Watchlists.active()) Watchlists.addSymbol(sym);
+          else {
+            App.watchlist.splice(Math.min(idx, App.watchlist.length), 0, sym);
+            U.lsSet('mt5_watchlist', App.watchlist);
+          }
           if (Watchlist.open && Manager.acquireSub) Manager.acquireSub(sym);
           if (Watchlist.open) Watchlist.fetchRefs();
           render();
+          renderSwitcher();
         },
       });
     }
   };
+
+  /* ---------- ROUND310 (roadmap P1-01): named watchlists ---------- */
+
+  /** Paint the switcher label from the active list. */
+  function renderSwitcher() {
+    const lab = document.getElementById('wl-switcher-label');
+    if (lab) {
+      const a = Watchlists && Watchlists.active();
+      lab.textContent = (a && a.name) || 'Watchlist';
+    }
+  }
+  Watchlist.renderSwitcher = renderSwitcher;
+
+  /** The switcher menu: pick a list, or rename / delete / create one. */
+  function openSwitcher() {
+    if (!Toolbar || !Toolbar.popupAt) return;
+    const btn = document.getElementById('wl-switcher');
+    const r = btn ? btn.getBoundingClientRect() : { left: 20, bottom: 40 };
+    Toolbar.popupAt(r.left, r.bottom + 4, (p) => {
+      const mk = (label, iconName, fn, active) => {
+        const it = U.el('button', 'pu-item' + (active ? ' hl' : ''), p);
+        it.innerHTML = `<span class="ic">${icon(iconName)}</span><span>${U.esc(label)}</span>`;
+        if (active) {
+          const tick = U.el('span', 'pu-keys', it);
+          tick.textContent = '\u2713';
+        }
+        it.addEventListener('click', () => { Toolbar.closePopup(); fn(); });
+        return it;
+      };
+      const lists = (Watchlists && Watchlists.lists()) || [];
+      const activeId = Watchlists ? Watchlists.activeId() : null;
+      for (const l of lists) {
+        mk(`${l.name} (${l.symbols.length})`, 'bookmark', () => {
+          if (!Watchlists || !Watchlists.setActive(l.id)) return;
+          /* switching must resubscribe: the previous list's symbols stop being
+             needed and the new one's must start ticking (BUG-013 lifecycle) */
+          if (Watchlist.open && Manager.releaseSub) {
+            for (const s of App.watchlist) Manager.releaseSub(s);
+          }
+          Watchlist.prices = {}; Watchlist.ref = {};
+          if (Watchlist.open && Manager.acquireSub) {
+            for (const s of App.watchlist) Manager.acquireSub(s);
+          }
+          if (Watchlist.open) Watchlist.fetchRefs();
+          render(); renderSwitcher();
+        }, l.id === activeId);
+      }
+      U.el('div', 'pu-sep', p);
+      mk('New watchlist\u2026', 'plus', newListPrompt());
+      const a = Watchlists && Watchlists.active();
+      if (a) {
+        mk('Rename this list\u2026', 'pencil', () => {
+          renamePrompt(a);
+        });
+        mk('Delete this list', 'trash', () => {
+          if (!Watchlists || !Watchlists.remove(a.id)) {
+            if (UI && UI.toast) UI.toast('Cannot delete the last watchlist', 'err');
+            return;
+          }
+          render(); renderSwitcher();
+        });
+      }
+    });
+  }
+  Watchlist.openSwitcher = openSwitcher;
+
+  function newListPrompt() {
+    return () => {
+      /* `window.prompt()` is not implemented in Electron's renderer; the
+         sanctioned in-app prompt is `U.promptDialog` (round 82). */
+      const ask = (U.promptDialog ? U.promptDialog('Name for the new watchlist:', 'New list') : Promise.resolve('New list'));
+      Promise.resolve(ask).then((name) => {
+        if (name == null) return;
+        const made = Watchlists && Watchlists.create(name, []);
+        if (!made) {
+          if (UI && UI.toast) UI.toast('That name is empty, taken, or the list limit is reached', 'err');
+          return;
+        }
+        Watchlists.setActive(made.id);
+        Watchlist.prices = {}; Watchlist.ref = {};
+        if (Watchlist.open && Manager.acquireSub) Manager.acquireSub(made.symbols);
+        if (Watchlist.open) Watchlist.fetchRefs();
+        render(); renderSwitcher();
+        if (UI && UI.toast) UI.toast('Created ' + made.name, 'ok');
+      });
+    };
+  }
+
+  function renamePrompt(list) {
+    const ask = (U.promptDialog ? U.promptDialog('Rename watchlist:', list.name) : Promise.resolve(null));
+    Promise.resolve(ask).then((name) => {
+      if (name == null) return;
+      if (!Watchlists || !Watchlists.rename(list.id, name)) {
+        if (UI && UI.toast) UI.toast('That name is empty or already used', 'err');
+        return;
+      }
+      renderSwitcher();
+      if (UI && UI.toast) UI.toast('Renamed to ' + String(name).trim(), 'ok');
+    });
+  }
 
   Watchlist.highlightActive = function () {
     document.querySelectorAll('.wl-row').forEach((r) => {
@@ -562,7 +852,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
     });
   };
 
-  /* BUG-004: every tick feeds the row store directly — Last, Chg/Chg% (vs the
+  /* BUG-004: every tick feeds the row store directly - Last, Chg/Chg% (vs the
      D1 previous close) and the staleness clock all come from this hook */
   Watchlist.onTick = function (symbol, price, time, volume, bid, ask) {
     const prev = Watchlist.prices[symbol];

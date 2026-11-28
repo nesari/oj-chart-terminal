@@ -42,6 +42,7 @@ import { TOOLS as DrawTools } from './drawing/tools.js';
 import './drawing/tools2.js';
 import { UI } from './drawing/ui.js';
 import { Watchlist } from './panels/watchlist.js';
+import { WatchlistLists as Watchlists } from './panels/watchlist-lists.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -456,6 +457,8 @@ function boot() {
       /* ROUND307: the shortcut table — lets the E2E read the live bindings and
          assert that an override really applies, instead of guessing at keys. */
       Shortcuts,
+      /* ROUND310: the named watchlists, so the E2E can drive them directly. */
+      Watchlists,
     };
   }
 

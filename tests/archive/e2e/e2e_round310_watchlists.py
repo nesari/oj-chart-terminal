@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""R310 — named watchlists (roadmap P1-01).
+
+WHAT THIS SUITE EXISTS FOR
+  The app had ONE list. Splitting it into named lists is mostly a storage change,
+  and the danger is not the UI: it is the MIGRATION. If the first upgrade loses the
+  user's symbols, every other feature of this round is worthless.
+
+  So this suite drives the real panel and asserts:
+    1. the switcher shows the active list's NAME (not a generic "Watchlist"),
+    2. creating a list, adding a symbol, switching, and switching back really
+       moves the SYMBOLS — read from App.watchlist, which is what every other
+       part of the app uses,
+    3. the lists survive a reload (the migration is persisted, not in memory),
+    4. deleting the active list moves the pointer instead of leaving a dangling id,
+    5. the last list cannot be deleted.
+
+Run: python tests/archive/e2e/e2e_round310_watchlists.py
+"""
+import functools
+import http.server
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from e2e_teardown import kill_proc
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+# Shard-safe: overridable, defaults from the roadmap's free ranges (see §1.3).
+PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9085')), int(os.environ.get('MT5_WS_PORT', '8935'))
+FAILS = []
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8')
+except Exception:
+    pass
+
+
+def check(name, cond, extra=''):
+    print(('  ok ' if cond else '  FAIL ') + name + ((' - ' + str(extra)) if (not cond and extra != '') else ''))
+    if not cond:
+        FAILS.append(name)
+
+
+def wait_port(port, timeout=30):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with socket.create_connection(('127.0.0.1', port), 0.4):
+                return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
+def serve_http():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=os.path.join(ROOT, 'src'))
+    http.server.ThreadingHTTPServer(('127.0.0.1', PORT_HTTP), handler).serve_forever()
+
+
+STATE_JS = """() => {
+  const A = window.__app;
+  const W = A.Watchlists;
+  const lab = document.getElementById('wl-switcher-label');
+  return {
+    label: lab ? lab.textContent : null,
+    activeId: W ? W.activeId() : null,
+    lists: W ? W.lists().map((l) => ({ id: l.id, name: l.name, symbols: l.symbols })) : [],
+    appWatchlist: (A.App.watchlist || []).slice(),
+    stored: (() => { try { return JSON.parse(localStorage.getItem('mt5_wl_lists') || 'null'); } catch (e) { return null; } })(),
+    legacy: (() => { try { return JSON.parse(localStorage.getItem('mt5_watchlist') || 'null'); } catch (e) { return null; } })(),
+  };
+}"""
+
+SWITCHER_OPEN_JS = """() => {
+  const btn = document.getElementById('wl-switcher');
+  if (!btn) return { error: 'no switcher' };
+  btn.click();
+  const items = [...document.querySelectorAll('body > .popup .pu-item')];
+  return {
+    n: items.length,
+    labels: items.map((b) => (b.querySelector('span:nth-child(2)') || {}).textContent || '').slice(0, 8),
+  };
+}"""
+
+
+def main():
+    env = dict(os.environ, MT5_WS_PORT=str(PORT_WS))
+    prov = subprocess.Popen([sys.executable, os.path.join(ROOT, 'provider', 'demo.py')],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    if not wait_port(PORT_WS):
+        print('provider did not start')
+        kill_proc(prov)
+        return 1
+    threading.Thread(target=serve_http, daemon=True).start()
+    if not wait_port(PORT_HTTP):
+        print('http server did not start')
+        kill_proc(prov)
+        return 1
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(headless=True)
+            except Exception:
+                browser = pw.chromium.launch(channel='chrome', headless=True)
+            page = browser.new_page(viewport={'width': 1400, 'height': 860})
+            # One-shot clear so the reload below keeps storage.
+            page.add_init_script(
+                "if (!sessionStorage.getItem('r310')) { localStorage.clear(); sessionStorage.setItem('r310','1'); }")
+            errs = []
+            page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+            page.goto(f'http://127.0.0.1:{PORT_HTTP}/renderer/index.html?ws=127.0.0.1:{PORT_WS}')
+            page.wait_for_selector('#login-screen', timeout=15000)
+            page.click('#card-demo')
+            page.click('#login-connect')
+            page.wait_for_selector('#app:not(.hidden)', timeout=25000)
+            for _ in range(250):
+                if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 200"):
+                    break
+                time.sleep(0.2)
+            page.wait_for_timeout(2200)
+
+            # ---------------- migration + the switcher --------------------
+            print('  -- the migrated default list shows its name --')
+            page.evaluate("() => window.__app.RightPanel.showTab('watchlist')")
+            page.wait_for_timeout(400)
+            st = page.evaluate(STATE_JS)
+            check('exactly one list exists after the upgrade', len(st['lists']) == 1, st['lists'])
+            check('it is named "My symbols" (not a generic label)',
+                  st['lists'] and st['lists'][0]['name'] == 'My symbols', st['lists'])
+            check('the switcher label shows that name', st['label'] == 'My symbols', st['label'])
+            check('the migrated list carries the factory symbols',
+                  st['lists'] and len(st['lists'][0]['symbols']) >= 5,
+                  st['lists'] and st['lists'][0]['symbols'])
+            check('App.watchlist mirrors the active list',
+                  st['appWatchlist'] == st['lists'][0]['symbols'], st['appWatchlist'])
+
+            sw = page.evaluate(SWITCHER_OPEN_JS)
+            check('the switcher opens a menu', sw.get('n', 0) >= 3, sw)
+            check('the menu lists the current list with its count',
+                  any(l.startswith('My symbols') for l in sw.get('labels', [])), sw.get('labels'))
+            page.keyboard.press('Escape')
+            page.wait_for_timeout(200)
+
+            # ---------------- create a second list -----------------------
+            print('  -- a second named list, with its own symbols --')
+            made = page.evaluate("""async () => {
+              const W = window.__app.Watchlists;
+              const l = W.create('Crypto', ['BTCUSD']);
+              if (!l) return { error: 'create refused' };
+              W.setActive(l.id);
+              W.addSymbol('ETHUSD');
+              await new Promise((r) => setTimeout(r, 200));
+              window.__app.Watchlist.render();
+              window.__app.Watchlist.renderSwitcher();
+              return { id: l.id };
+            }""")
+            check('the second list was created and activated', not made.get('error'), made)
+
+            st2 = page.evaluate(STATE_JS)
+            check('the switcher label now shows "Crypto"', st2['label'] == 'Crypto', st2['label'])
+            check('App.watchlist is the Crypto list', st2['appWatchlist'] == ['BTCUSD', 'ETHUSD'],
+                  st2['appWatchlist'])
+            forex = next((l for l in st2['lists'] if l['name'] == 'My symbols'), None)
+            check('the first list did NOT gain the crypto symbols',
+                  forex and 'ETHUSD' not in forex['symbols'], forex and forex['symbols'])
+            check('both lists are in storage', len(st2['lists']) == 2, [l['name'] for l in st2['lists']])
+
+            # the panel really re-rendered with the new symbols
+            rows = page.evaluate("""() => [...document.querySelectorAll('#wl-list .wl-row[data-sym]')]
+              .map((r) => r.dataset.sym)""")
+            check('the panel shows the active list rows', rows == ['BTCUSD', 'ETHUSD'], rows)
+
+            # ---------------- switch back -------------------------------
+            print('  -- switching back restores the first list --')
+            page.evaluate("""() => {
+              const W = window.__app.Watchlists;
+              const first = W.lists().find((l) => l.name === 'My symbols');
+              W.setActive(first.id);
+              window.__app.Watchlist.render();
+              window.__app.Watchlist.renderSwitcher();
+            }""")
+            page.wait_for_timeout(300)
+            st3 = page.evaluate(STATE_JS)
+            check('the label is back to "My symbols"', st3['label'] == 'My symbols', st3['label'])
+            check('App.watchlist follows the switch',
+                  'ETHUSD' not in st3['appWatchlist'], st3['appWatchlist'])
+            rows2 = page.evaluate("""() => [...document.querySelectorAll('#wl-list .wl-row[data-sym]')]
+              .map((r) => r.dataset.sym)""")
+            check('the panel rows follow the switch', 'ETHUSD' not in rows2, rows2)
+
+            # ---------------- persistence -------------------------------
+            print('  -- the lists survive a reload --')
+            page.reload()
+            page.wait_for_selector('#login-screen', timeout=15000)
+            page.click('#card-demo')
+            page.click('#login-connect')
+            page.wait_for_selector('#app:not(.hidden)', timeout=25000)
+            page.wait_for_timeout(2200)
+            st4 = page.evaluate(STATE_JS)
+            check('both lists are still there', len(st4['lists']) == 2, [l['name'] for l in st4['lists']])
+            check('the active list is remembered', st4['label'] == 'My symbols', st4['label'])
+            crypto = next((l for l in st4['lists'] if l['name'] == 'Crypto'), None)
+            check('the Crypto list kept its symbols', crypto and crypto['symbols'] == ['BTCUSD', 'ETHUSD'],
+                  crypto and crypto['symbols'])
+
+            # ---------------- delete the active list --------------------
+            print('  -- deleting the ACTIVE list moves the pointer --')
+            deleted = page.evaluate("""() => {
+              const W = window.__app.Watchlists;
+              const crypto = W.lists().find((l) => l.name === 'Crypto');
+              W.setActive(crypto.id);
+              const ok = W.remove(crypto.id);
+              return { ok, activeId: W.activeId(), left: W.lists().map((l) => l.name) };
+            }""")
+            check('the delete succeeded', deleted.get('ok') is True, deleted)
+            check('one list remains', len(deleted.get('left', [])) == 1, deleted.get('left'))
+            check('the active id points at the survivor, not the dead id',
+                  deleted.get('activeId') != 'wl-crypto', deleted.get('activeId'))
+            page.evaluate("() => { window.__app.Watchlist.render(); window.__app.Watchlist.renderSwitcher(); }")
+            page.wait_for_timeout(250)
+            st5 = page.evaluate(STATE_JS)
+            check('the label shows the survivor', st5['label'] == 'My symbols', st5['label'])
+            check('the panel is not empty after the delete',
+                  len(page.evaluate("""() => [...document.querySelectorAll('#wl-list .wl-row[data-sym]')]""")) > 0)
+
+            # ---------------- the last list cannot go -------------------
+            print('  -- the last list cannot be deleted --')
+            last = page.evaluate("""() => {
+              const W = window.__app.Watchlists;
+              const only = W.lists()[0];
+              return { ok: W.remove(only.id), left: W.lists().length };
+            }""")
+            check('deleting the last list is refused', last.get('ok') is False, last)
+            check('the list is still there', last.get('left') == 1, last.get('left'))
+
+            # ---------------- the legacy key is not lost ----------------
+            print('  -- the legacy key follows the active list (downgrade safety) --')
+            st6 = page.evaluate(STATE_JS)
+            check('mt5_wl_lists holds the named model', isinstance(st6.get('stored'), dict), type(st6.get('stored')).__name__)
+            check('mt5_watchlist still mirrors it (a downgrade finds its data)',
+                  isinstance(st6.get('legacy'), list) and st6['legacy'] == st6['appWatchlist'],
+                  st6.get('legacy'))
+
+            check('no console errors during the run', len(errs) == 0, errs[:3])
+            browser.close()
+    finally:
+        kill_proc(prov)
+
+    print()
+    if FAILS:
+        print(f'ROUND310 watchlists E2E: {len(FAILS)} FAILED — ' + ', '.join(FAILS))
+        return 1
+    print('ROUND310 watchlists E2E: all green')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

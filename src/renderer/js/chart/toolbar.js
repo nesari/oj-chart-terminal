@@ -1364,7 +1364,21 @@ const Toolbar = {};
         <button class="dlg-btn dlg-ghost" id="al-cancel">Cancel</button>
         <button class="dlg-btn dlg-primary" id="al-create">Create</button>
       </div>`;
-    const close = () => { layer.classList.add('hidden'); U.clear(layer); };
+    /* ROUND311 BUGFIX: this dialog had NO Escape handler. Closing it with Escape
+       is the obvious gesture, and without it the backdrop stayed `.dialog-
+       backdrop:not(.hidden)` forever — which made `modalOpen` true in app.js and
+       killed EVERY chart shortcut until the user found the X button. Found by the
+       watchlist E2E, which noticed Delete had stopped working after visiting this
+       dialog. */
+    let releaseTab = U.trapTab(dlg);
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const close = () => {
+      layer.classList.add('hidden');
+      U.clear(layer);
+      document.removeEventListener('keydown', onKey);
+      releaseTab();
+    };
+    document.addEventListener('keydown', onKey);
     dlg.querySelector('.dlg-x').addEventListener('click', close);
     dlg.querySelector('#al-cancel').addEventListener('click', close);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });

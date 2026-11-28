@@ -190,7 +190,12 @@
         <div id="right-content">
           <div class="rtab" id="tab-watchlist">
             <div class="rhead">
-              <span class="wl-title">Watchlist</span>
+              <!-- ROUND310 (roadmap P1-01): the list switcher. Named lists let a
+                   user keep Forex and Crypto apart; the title itself is the
+                   switcher so the header does not grow a second row. -->
+              <button class="wl-title wl-switcher" id="wl-switcher" title="Switch watchlist">
+                <span id="wl-switcher-label">My symbols</span><span class="wl-sw-caret">▾</span>
+              </button>
               <span class="wl-head-btns">
                 <button class="mini-btn" id="wl-add-btn" title="Add symbol"></button>
                 <button class="mini-btn" id="wl-table-btn" title="Table view"></button>

@@ -136,6 +136,8 @@ const PANEL_SUITES = [
   'e2e_round308_ind_templates.py',     /* P0-04 */
   'e2e_round309_consistency.py',       /* P0-05 */
   'e2e_round309_trading.py',           /* P4 */
+  'e2e_round310_watchlists.py',        /* P1 */
+  'e2e_round311_watchlist_rows.py',    /* P1-02/03/04 */
   'e2e_round310_tester.py',            /* P5 */
   'e2e_round311_pine_editor.py',       /* P6 */
   'e2e_round312_ts_news.py',           /* P7 */
