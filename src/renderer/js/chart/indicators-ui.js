@@ -539,6 +539,10 @@ UI.migrateLegacy = function (pane, recs) {
 
   UI.add = add;
   UI.remove = remove;
+  /* ROUND308: the settings dialog was only reachable by clicking the gear icon.
+     Exposing the same function keeps one path (the gear now calls this) and lets
+     a caller — a test, a plugin, the palette — open it for a specific instance. */
+  UI.openSettings = function (pane, rec) { return openSettingsDialog(pane || App.activePane, rec); };
   UI.recompute = recompute;
   UI.tickRecompute = tickRecompute;
   UI.updateIndicatorRows = updateIndicatorRows;

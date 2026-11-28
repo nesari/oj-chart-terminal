@@ -2411,3 +2411,28 @@ body.theme-light .pn-kw { color: #1e53e5; }
 .sc-hint { flex: 1 1 auto; font-size: 12px; color: var(--text-dim); }
 .sc-hint.sc-err { color: var(--red); }
 .sc-hint.sc-ok { color: var(--green); }
+
+/* ---------- indicator templates (ROUND308 / roadmap P0-04) ----------
+   Save as… / Default / Apply template ▾, sitting above the dialog's action
+   bar. The Apply menu is a popup so a long template list scrolls instead of
+   pushing the Ok/Cancel row off the dialog. */
+.ind-tpl {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  border-top: 1px solid var(--border); margin-top: 10px; padding-top: 9px;
+}
+.ind-tpl .dlg-btn { font-size: 12px; }
+.ind-tpl-holder { position: relative; }
+.ind-tpl-caret { font-size: 9px; opacity: .7; margin-left: 2px; }
+.ind-tpl-menu {
+  position: absolute; left: 0; bottom: calc(100% + 4px);
+  min-width: 190px; max-height: 250px; overflow-y: auto; z-index: 1200;
+}
+.ind-tpl-menu.hidden { display: none; }
+.ind-tpl-row { display: flex; align-items: center; gap: 2px; }
+.ind-tpl-row .ind-tpl-pick { flex: 1 1 auto; }
+.ind-tpl-ren, .ind-tpl-del {
+  background: transparent; border: 0; color: var(--text-dim); cursor: pointer;
+  padding: 4px; display: flex; border-radius: 4px;
+}
+.ind-tpl-ren:hover, .ind-tpl-del:hover { color: var(--text); background: var(--panel2); }
+.ind-tpl-ren svg, .ind-tpl-del svg { width: 14px; height: 14px; }

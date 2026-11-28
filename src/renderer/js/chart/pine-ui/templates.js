@@ -21,6 +21,7 @@ import { PineScriptsStore } from '../../panels/pine-scripts-store.js';
 import { compiledFor, fmtOff, state } from './data.js';
 import { add, rebuild, remove } from './panel.js';
 import { PLOT_STYLE_SET, applyInstanceStyle, effServerOffSec, hexStr, loadDefaultStyle, parseColorValue, rgbaStr, saveDefaultStyle, tfVisible } from './inputs.js';
+import { buildTemplateRow } from '../ind-templates.js';
 
 /* ------------------------------ settings dialog ----------------------- */
 
@@ -849,6 +850,52 @@ function openSettingsDialog(pane, inst, hooks) {
     const tzAnchor = dlgActions || null;
     if (tzAnchor) { dlg.insertBefore(tzSec, tzAnchor); dlg.insertBefore(tzRow, tzAnchor); dlg.insertBefore(tzHint, tzAnchor); }
     else { dlg.appendChild(tzSec); dlg.appendChild(tzRow); dlg.appendChild(tzHint); }
+
+    /* ROUND308 (roadmap P0-04): indicator settings templates, per TYPE like TV.
+       The row sits next to the action buttons and reads the LIVE dialog state,
+       so "Save as…" captures exactly what is on screen. */
+    try {
+      const tplType = inst.scriptId || inst.type || 'indicator';
+      const tplRow = buildTemplateRow({
+        type: tplType,
+        snapshot: () => ({
+          inputs: Object.assign({}, values, showDefaults ? {} : (inst.inputs || {})),
+          style: Object.assign({}, styleVals),
+        }),
+        onApply: (snap) => {
+          /* write straight into the dialog's own state maps, then re-render —
+             the same path `Defaults` uses, so controls and engine stay in step */
+          if (snap && snap.inputs) {
+            showDefaults = false;
+            for (const k of Object.keys(values)) delete values[k];
+            for (const k of Object.keys(snap.inputs)) values[k] = snap.inputs[k];
+            inst.inputs = Object.assign({}, snap.inputs);
+          }
+          if (snap && snap.style) {
+            for (const k of Object.keys(styleVals)) delete styleVals[k];
+            Object.assign(styleVals, snap.style);
+          }
+          renderInputsTab();
+          renderStyleTab();
+        },
+        onDefault: () => {
+          /* reuse the existing Defaults action so there is ONE reset behaviour */
+          const d = dlg.querySelector('.ist-defaults');
+          if (d) d.click();
+        },
+        toast: (msg, kind) => {
+          /* `UI` is not imported here (this module must not close an import
+             cycle with drawing/ui.js) — the sanctioned path is the app facade,
+             which is exactly what IndicatorsUI.toast2 itself does. */
+          try {
+            const api = (typeof window !== 'undefined' && window.__app && window.__app.UI) || null;
+            if (api && api.toast) api.toast(msg, kind);
+          } catch (e) {}
+        },
+      });
+      if (dlgActions && tplRow) dlg.insertBefore(tplRow, dlgActions);
+      else if (tplRow) dlg.appendChild(tplRow);
+    } catch (e) { Log.warn('chart', 'template row failed to build', e) }
 
     dlg.querySelector('.ist-ok').addEventListener('click', () => {
       close();
