@@ -157,9 +157,11 @@ import { marketChipState } from '../../../../core/market-chip.js';
 
   function updateLegend(pane, hoverTime) {
     let b = null;
+    let hoverIdx = null;
     if (hoverTime != null && pane.barTimes.length) {
       const i = U.nearestIndex(pane.barTimes, hoverTime);
       b = pane.bars[i];
+      hoverIdx = i;
     }
     if (!b) b = pane.bars[pane.bars.length - 1];
     if (!b) { pane.els.lgOhlc.innerHTML = ''; return; }
@@ -200,7 +202,7 @@ import { marketChipState } from '../../../../core/market-chip.js';
     pane.els.lgOhlc.innerHTML = out.join('');
     if (pane.els.lgSpread) pane.els.lgOhlc.appendChild(pane.els.lgSpread); /* ROUND98: persistent live node */
     updateSpreadChip(pane);
-    if (typeof DataWindow !== 'undefined') DataWindow.update(pane, b);
+    if (typeof DataWindow !== 'undefined') DataWindow.update(pane, b, hoverIdx == null ? undefined : hoverIdx);
     /* round 27: indicator legend rows follow the same crosshair anchor */
     if (typeof Manager.updateIndicatorRows === 'function') Manager.updateIndicatorRows(pane, hoverTime);
     /* ROUND 74: Pine legend rows follow it too */

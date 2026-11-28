@@ -2514,3 +2514,39 @@ body.theme-light .rt-empty-ic { opacity: .8; }
 .wl-c-alerts { display: flex; align-items: center; justify-content: center; }
 .wl-c-alerts svg { width: 12px; height: 12px; }
 .wl-c-alerts.wl-alert-on { color: var(--yellow); }
+
+/* ---------- data window indicator rows (ROUND312 / roadmap P2-01) ---------- */
+.dw-sec {
+  font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+  color: var(--text-dim); padding: 7px 0 3px; border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.dw-row.dw-plot { align-items: center; }
+.dw-swatch {
+  display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+  margin-right: 5px; flex: 0 0 auto; vertical-align: middle;
+}
+.dw-swatch-none { background: transparent; border: 1px solid var(--border2); }
+.dw-row .dw-k { display: flex; align-items: center; }
+.dw-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- object tree: search, multi-select, bulk bar (ROUND313 / P2-03) ---------- */
+#obj-search-row { padding: 5px 7px; border-bottom: 1px solid var(--border); }
+#obj-search {
+  width: 100%; box-sizing: border-box; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 5px; color: var(--text);
+  font-family: inherit; font-size: 12px; padding: 5px 8px; outline: 0;
+}
+#obj-search:focus { border-color: var(--blue); }
+#obj-bulk {
+  display: flex; align-items: center; gap: 4px; padding: 5px 7px;
+  border-bottom: 1px solid var(--border); background: var(--panel);
+  font-size: 11px; color: var(--text-dim);
+}
+#obj-bulk.hidden { display: none; }
+#obj-bulk-count { margin-right: auto; }
+.obj-row.multi { background: rgba(41, 98, 255, .14); }
+body.theme-light .obj-row.multi { background: rgba(41, 98, 255, .12); }
+.obj-gacts { margin-left: auto; display: flex; gap: 1px; }
+.obj-group .obj-gact { opacity: 0; }
+.obj-group:hover .obj-gact { opacity: 1; }

@@ -141,6 +141,8 @@ const PANEL_SUITES = [
   'e2e_round310_tester.py',            /* P5 */
   'e2e_round311_pine_editor.py',       /* P6 */
   'e2e_round312_ts_news.py',           /* P7 */
+  'e2e_round312_datawindow.py',        /* P2-01 */
+  'e2e_round313_objects.py',           /* P2-03 */
   'e2e_round313_chart_core.py',        /* P8 */
   'e2e_round314_drawing_extra.py',     /* P10 */
   'e2e_round315_screener.py',          /* P11 */

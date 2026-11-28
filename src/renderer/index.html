@@ -233,6 +233,19 @@
               <button class="mini-btn" id="obj-trash" title="Remove all objects"></button>
               <button class="mini-btn rt-close" title="Close panel"></button>
             </div>
+            <!-- ROUND313 (roadmap P2-03): search + bulk actions. Selecting eight
+                 trend lines and deleting them one at a time is why nobody cleans
+                 up; the bar appears only when something is selected. -->
+            <div id="obj-search-row">
+              <input type="text" id="obj-search" placeholder="Search objects…" spellcheck="false" autocomplete="off">
+            </div>
+            <div id="obj-bulk" class="hidden">
+              <span id="obj-bulk-count"></span>
+              <button class="mini-btn obj-bulk-act" data-act="hide" title="Hide selected"></button>
+              <button class="mini-btn obj-bulk-act" data-act="lock" title="Lock selected"></button>
+              <button class="mini-btn obj-bulk-act" data-act="delete" title="Delete selected"></button>
+              <button class="mini-btn obj-bulk-act" data-act="clear" title="Clear selection"></button>
+            </div>
             <div id="obj-list"></div>
           </div>
           <div class="rtab hidden" id="tab-timesales">

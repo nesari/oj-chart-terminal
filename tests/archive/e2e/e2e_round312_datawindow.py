@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""R312 — the Data Window shows indicator rows (roadmap P2-01).
+
+WHY THIS SUITE EXISTS
+  The panel showed Symbol/Time/OHLCV/Change/Volume and nothing else, so anyone
+  reading an RSI value had to squint at the legend. TradingView lists every plot
+  of every script with the plot's own colour.
+
+  The unit suite covers the formatter and the engine reader's shape. This one
+  drives the real app:
+    1. add RSI (a separate-pane oscillator) and SMA (an overlay),
+    2. open the Data Window,
+    3. assert there are TWO groups with real non-empty values,
+    4. assert each row has a colour swatch,
+    5. hover a different bar and assert the values CHANGE (the crosshair is the
+       whole point — a panel that only ever shows "now" is a legend with extra
+       steps),
+    6. remove the indicators and assert the rows go away (no orphan groups).
+
+Run: python tests/archive/e2e/e2e_round312_datawindow.py
+"""
+import functools
+import http.server
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from e2e_teardown import kill_proc
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9087')), int(os.environ.get('MT5_WS_PORT', '8937'))
+FAILS = []
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8')
+except Exception:
+    pass
+
+
+def check(name, cond, extra=''):
+    print(('  ok ' if cond else '  FAIL ') + name + ((' - ' + str(extra)) if (not cond and extra != '') else ''))
+    if not cond:
+        FAILS.append(name)
+
+
+def wait_port(port, timeout=30):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with socket.create_connection(('127.0.0.1', port), 0.4):
+                return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
+def serve_http():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=os.path.join(ROOT, 'src'))
+    http.server.ThreadingHTTPServer(('127.0.0.1', PORT_HTTP), handler).serve_forever()
+
+
+ADD_JS = """async (kind) => {
+  const A = window.__app;
+  const pane = A.App.activePane;
+  const frames = (n) => new Promise((res) => { let k = 0; const s = () => (++k >= n ? res() : requestAnimationFrame(s)); requestAnimationFrame(s); });
+  A.IndicatorsUI.add(pane, kind);
+  await frames(30);
+  for (let k = 0; k < 200; k++) {
+    const st = A.PineUI.debug(pane).filter((s) => s.status && s.status !== 'loading');
+    if (st.length) break;
+    await frames(2);
+  }
+  await frames(20);
+  return { scripts: (pane.pineScripts || []).length };
+}"""
+
+ROWS_JS = """() => {
+  const box = document.getElementById('dw-rows');
+  if (!box) return { error: 'no dw box' };
+  const groups = [...box.querySelectorAll('.dw-ind-group')].map((g) => g.textContent.trim());
+  const plots = [...box.querySelectorAll('.dw-row.dw-plot')].map((r) => ({
+    label: (r.querySelector('.dw-lbl') || {}).textContent || '',
+    value: (r.querySelector('.dw-v') || {}).textContent || '',
+    swatch: !!r.querySelector('.dw-swatch'),
+    color: (r.querySelector('.dw-swatch') || {}).style ? (r.querySelector('.dw-swatch').style.background || '') : '',
+  }));
+  return {
+    groups, plots,
+    priceRows: [...box.querySelectorAll('.dw-row:not(.dw-plot)')].map((r) => (r.querySelector('.dw-k') || {}).textContent || ''),
+  };
+}"""
+
+VALUES_JS = """() => [...document.querySelectorAll('#dw-rows .dw-row.dw-plot .dw-v')].map((v) => v.textContent)"""
+
+
+def main():
+    env = dict(os.environ, MT5_WS_PORT=str(PORT_WS))
+    prov = subprocess.Popen([sys.executable, os.path.join(ROOT, 'provider', 'demo.py')],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    if not wait_port(PORT_WS):
+        print('provider did not start')
+        kill_proc(prov)
+        return 1
+    threading.Thread(target=serve_http, daemon=True).start()
+    if not wait_port(PORT_HTTP):
+        print('http server did not start')
+        kill_proc(prov)
+        return 1
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(headless=True)
+            except Exception:
+                browser = pw.chromium.launch(channel='chrome', headless=True)
+            page = browser.new_page(viewport={'width': 1400, 'height': 860})
+            page.add_init_script("localStorage.clear()")
+            errs = []
+            page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+            page.goto(f'http://127.0.0.1:{PORT_HTTP}/renderer/index.html?ws=127.0.0.1:{PORT_WS}')
+            page.wait_for_selector('#login-screen', timeout=15000)
+            page.click('#card-demo')
+            page.click('#login-connect')
+            page.wait_for_selector('#app:not(.hidden)', timeout=25000)
+            for _ in range(250):
+                if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 300"):
+                    break
+                time.sleep(0.2)
+            page.wait_for_timeout(2500)
+
+            # ---------------- the price block must survive ----------------
+            print('  -- the price block is still there --')
+            st = page.evaluate(ROWS_JS)
+            check('the data window rendered', not st.get('error'), st)
+            for need in ['Symbol', 'Open', 'High', 'Low', 'Close', 'Change', 'Volume']:
+                check(f'it still shows {need}', any(need in r for r in st.get('priceRows', []) or []),
+                      st.get('priceRows'))
+            check('no indicator groups yet', not st.get('groups'), st.get('groups'))
+
+            # ---------------- add two indicators ----------------
+            print('  -- add RSI (separate pane) and SMA (overlay) --')
+            rsi = page.evaluate(ADD_JS, 'rsi')
+            check('RSI was added', rsi.get('scripts', 0) >= 1, rsi)
+            sma = page.evaluate(ADD_JS, 'sma')
+            check('SMA was added', sma.get('scripts', 0) >= 2, sma)
+            page.wait_for_timeout(1200)
+
+            # force a data-window refresh on the settled bar
+            page.evaluate("""() => {
+              const A = window.__app;
+              const pane = A.App.activePane;
+              const b = pane.bars[pane.bars.length - 1];
+              A.DataWindow.update(pane, b);
+            }""")
+            page.wait_for_timeout(400)
+
+            # ---------------- two groups with real values ----------------
+            print('  -- two groups, real values, a swatch each --')
+            st2 = page.evaluate(ROWS_JS)
+            check('there are TWO indicator groups', len(st2.get('groups', [])) >= 2, st2.get('groups'))
+            plots = st2.get('plots', [])
+            check('there are plot rows', len(plots) >= 2, len(plots))
+            non_empty = [p for p in plots if p.get('value') and p.get('value') != '\u2014']
+            check('every rendered plot has a real value (no permanent dashes)',
+                  len(non_empty) == len(plots), [(p.get('label'), p.get('value')) for p in plots])
+            check('each plot row has a colour swatch', all(p.get('swatch') for p in plots),
+                  [p.get('label') for p in plots])
+            check('at least one swatch carries a colour',
+                  any(p.get('color') for p in plots),
+                  [(p.get('label'), p.get('color')) for p in plots])
+            check('the RSI group is named from the script title',
+                  any(('RSI' in g) or ('Relative Strength' in g) for g in st2.get('groups', [])),
+                  st2.get('groups'))
+            check('the overlay script is not labelled as a separate pane',
+                  any('SMA' in g and 'pane' not in g for g in st2.get('groups', [])),
+                  st2.get('groups'))
+
+            # ---------------- the crosshair changes the values ----------------
+            print('  -- hovering another bar changes the values --')
+            before = page.evaluate(VALUES_JS)
+            moved = page.evaluate("""async () => {
+              const A = window.__app;
+              const pane = A.App.activePane;
+              const n = pane.bars.length;
+              // simulate a crosshair 40 bars back
+              const idx = Math.max(0, n - 41);
+              A.DataWindow.update(pane, pane.bars[idx], idx);
+              await new Promise((r) => setTimeout(r, 200));
+              return {
+                at: idx,
+                values: [...document.querySelectorAll('#dw-rows .dw-row.dw-plot .dw-v')].map((v) => v.textContent),
+              };
+            }""")
+            check('the hovered-bar render produced values', len(moved.get('values', [])) > 0, moved)
+            check('the values differ from "last bar"',
+                  moved.get('values') != before, f'{before} -> {moved.get("values")}')
+
+            # ---------------- removing the indicators clears the groups ----------------
+            print('  -- removing the indicators removes the groups --')
+            page.evaluate("""async () => {
+              const A = window.__app;
+              const pane = A.App.activePane;
+              for (const r of [...(pane.indicators || [])]) A.IndicatorsUI.remove(pane, r.id);
+              await new Promise((r) => setTimeout(r, 900));
+              const b = pane.bars[pane.bars.length - 1];
+              A.DataWindow.update(pane, b);
+            }""")
+            page.wait_for_timeout(800)
+            st3 = page.evaluate(ROWS_JS)
+            check('no orphan indicator groups remain', not st3.get('groups'), st3.get('groups'))
+            check('the price block is still rendered',
+                  any('Open' in r for r in st3.get('priceRows', []) or []), st3.get('priceRows'))
+
+            check('no console errors during the run', len(errs) == 0, errs[:3])
+            browser.close()
+    finally:
+        kill_proc(prov)
+
+    print()
+    if FAILS:
+        print(f'ROUND312 datawindow E2E: {len(FAILS)} FAILED — ' + ', '.join(FAILS))
+        return 1
+    print('ROUND312 datawindow E2E: all green')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -97,9 +97,89 @@ async function prefetchM1(pane) {
   if (needs) await ensureM1Cache(pane, false);
 }
 
+/**
+ * ROUND312: the engine stores colours as `{ r, g, b, a }` (see core/pine/types).
+ * A CSS string is what `style.background` needs; assigning the object writes
+ * "[object Object]" and the swatch silently disappears.
+ */
+function toCssColor(c) {
+  if (c == null) return null;
+  if (typeof c === 'string') return c;
+  if (typeof c === 'object' && c.r != null) {
+    const a = (c.a == null) ? 1 : c.a;
+    return `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${a})`;
+  }
+  return null;
+}
+
 const PineUI = {
   add, remove, recomputePine, rebuild, onTickPane, dropPane, framePane, settlePane, updateHover,
   toggleVisible, openSettingsDialog, prefetchM1,
+  /**
+   * ROUND312 (roadmap P2-01): the LATEST plot value of every script on a pane,
+   * shaped for the Data Window.
+   *
+   * The Data Window used to show only OHLCV, so a user reading an RSI value had
+   * to squint at the legend. TradingView lists every plot with its colour; this
+   * is the same data, read from the ENGINE (the same source the renderer paints
+   * from), never from the DOM — a rendering bug must not be able to change a
+   * number, and a number must not be able to lie about the paint.
+   *
+   * `atIndex` lets the crosshair ask "what was it at THIS bar"; omitting it gives
+   * the last settled bar. A plot with no value at that index is skipped (a
+   * script that starts drawing later would otherwise show a dash row forever).
+   */
+  valuesAt(pane, atIndex) {
+    const map = RT.get(pane);
+    if (!map) return [];
+    const out = [];
+    for (const [instId, st] of map) {
+      if (!st || !st.rt || !st.rt.out || !st.rt.out.plots) continue;
+      const inst = (pane.pineScripts || []).find((i) => String(i.id) === String(instId));
+      if (inst && inst.visible === false) continue;
+      const scriptName = (st.rt.meta && (st.rt.meta.title || st.rt.meta.name)) || (inst && inst.scriptId) || String(instId);
+      const rows = [];
+      for (const [key, p] of st.rt.out.plots) {
+        if (!p || !Array.isArray(p.values)) continue;
+        const idx = atIndex == null ? p.values.length - 1 : atIndex;
+        const v = p.values[idx];
+        if (v == null || (typeof v === 'number' && !Number.isFinite(v))) continue;
+        /* The colour at THIS index is the honest one (a trend-flipping plot is
+           green on one bar, red on the next). When the engine has no colour for
+           this bar — an un-painted tail, or a style that carries colour on the
+           site rather than per bar — fall back to the plot's first colour, because
+           a swatch with no colour tells the user less than a slightly stale one. */
+        let color = (Array.isArray(p.colors) && p.colors[idx]) || null;
+        if (!color && Array.isArray(p.colors)) {
+          color = p.colors.find((c) => c != null) || null;
+        }
+        rows.push({
+          key,
+          title: (p.title && String(p.title)) || (p.style === 'columns' ? 'Volume' : 'plot'),
+          value: v,
+          /* The engine stores colours as `{ r, g, b, a }` (toColor), NOT as a CSS
+             string — handing that object to `style.background` writes
+             "[object Object]" and the swatch disappears. Convert here so the
+             panel never has to know the engine's colour representation. */
+          color: toCssColor(color),
+          style: p.style || null,
+        });
+      }
+      if (!rows.length) continue;
+      out.push({
+        instId: String(instId),
+        name: String(scriptName),
+        /* `inst.pane` is not set on the instance; the authoritative answer is the
+           compiled script's `overlay` flag (an SMA draws on the price pane, RSI in
+           its own). Falling back to 'separate' for every script labelled the SMA
+           as "· pane", which is a wrong statement about where the line lives. */
+        pane: (st.rt.meta && st.rt.meta.overlay) || (inst && inst.pane === 'main') ? 'main' : 'separate',
+        rows,
+      });
+    }
+    return out;
+  },
+
   /** diagnostics/tests: read per-pane instance states without touching them */
   debug(pane) {
     const map = RT.get(pane);
