@@ -31,6 +31,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RAW = fs.readFileSync(path.join(ROOT, 'docs/ROADMAP-PANELS.md'), 'utf8');
+/* Shared helpers: a check that reads prose as code fails on a correct file, so
+   every "does this source contain X" test strips comments first. */
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+const read = (p) => fs.readFileSync(path.resolve(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 
 /* Persian digits -> ASCII, so a count written in either script compares equal.
    The document is written in Persian and therefore uses ۰-۹; every regex below
@@ -408,6 +412,28 @@ function num(s) {
   ok(handoffHeader && handoffHeader[1] === pkg,
     'the handoff header version equals package.json',
     handoffHeader ? `handoff ${handoffHeader[1]}, package ${pkg}` : '');
+
+  /* ROUND309: a unit suite that pins a literal version goes red on the very next
+     release (ROUND296's updater stub hard-coded 1.9.240 and broke at 1.9.241 —
+     it had been red on main for three releases before anyone noticed, because
+     "the gate is red" had become background noise). This check makes that
+     impossible: suite files may not contain the CURRENT version as a literal. */
+  const unitDir = path.join(ROOT, 'tests/unit');
+  const offenders = [];
+  for (const f of fs.readdirSync(unitDir).filter((x) => x.endsWith('.mjs'))) {
+    if (f === 'test_roadmap_consistency.mjs') continue; /* this file names it on purpose */
+    /* comments are stripped: a comment may NAME the version to explain why it is
+       not pinned ("the stub used to hard-code 1.9.240"), and a check that reads
+       prose as code fails on a correct file — the same lesson as the docs
+       workflow check. */
+    const s = stripComments(read(path.join(unitDir, f)));
+    /* Only a version-shaped literal that EQUALS the running version is a pin;
+       historical fixtures ("1.9.212" in a changelog sample) are fine. */
+    if (new RegExp("['\"`]v?" + pkg.replace(/\./g, '\\.') + "['\"`]").test(s)) offenders.push(f);
+  }
+  ok(offenders.length === 0,
+    'no unit suite pins the CURRENT version as a literal (it would break on the next release)',
+    offenders.join(','));
 
   /* The roadmap header pins the unit-gate size; it must be the CURRENT number,
      not the one from the chat that wrote the doc. */

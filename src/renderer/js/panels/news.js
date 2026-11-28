@@ -14,6 +14,7 @@ import { icon } from '../ui/icons.js';
 import { App } from '../../../core/state.js';
 import { TZ } from '../../../core/timezone.js';
 import { axisTimeTag } from '../drawing/tools.js';
+import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
 
 const IMPACTS = [['high', 'High'], ['med', 'Medium'], ['low', 'Low']];
 const CCYS = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'NZD', 'CHF', 'CNY'];
@@ -375,12 +376,12 @@ function renderList() {
   if (!box) return;
   U.clear(box);
   if (!News.loaded) {
-    box.innerHTML = '<div class="news-empty">Loading calendar…</div>';
+    EmptyState.render(box, { icon: 'news', title: 'Loading calendar…' });
     return;
   }
   const evs = News.visible();
   if (!evs.length) {
-    box.innerHTML = '<div class="news-empty">No events match the active filters.</div>';
+    EmptyState.render(box, COPY.news);
     return;
   }
   nlHead(box);

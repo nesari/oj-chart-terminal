@@ -376,7 +376,8 @@ UI.openDialog = function () {
   U.clear(layer);
   const back = U.el('div', 'dialog-backdrop', layer);
   const dlg = U.el('div', 'dialog ind-dialog', back);
-  const close = () => { layer.classList.add('hidden'); U.clear(layer); document.removeEventListener('keydown', onKey); };
+  let releaseTab = () => {};
+  const close = () => { layer.classList.add('hidden'); U.clear(layer); document.removeEventListener('keydown', onKey); releaseTab(); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   try {
     dlg.innerHTML = `<h3>Indicators<button class="mini-btn dlg-x" title="Close">${icon('x')}</button></h3>
@@ -385,6 +386,8 @@ UI.openDialog = function () {
       <div class="ind-list"></div>`;
     const list = dlg.querySelector('.ind-list');
     document.addEventListener('keydown', onKey);
+    /* ROUND309 (roadmap P0-05): Tab stays inside the dialog. */
+    releaseTab = U.trapTab(dlg);
     dlg.querySelector('.dlg-x').addEventListener('click', close);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
 

@@ -134,6 +134,7 @@ const PANEL_SUITES = [
   'e2e_round307_datawindow_objects.py',/* P2 */
   'e2e_round308_alerts.py',            /* P3 */
   'e2e_round308_ind_templates.py',     /* P0-04 */
+  'e2e_round309_consistency.py',       /* P0-05 */
   'e2e_round309_trading.py',           /* P4 */
   'e2e_round310_tester.py',            /* P5 */
   'e2e_round311_pine_editor.py',       /* P6 */

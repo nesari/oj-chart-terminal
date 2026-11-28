@@ -7,12 +7,19 @@
 import { U } from '../core/util.js';
 import { TZ } from '../../../core/timezone.js';
 import { App } from '../../../core/state.js';
+import { EmptyState, COPY } from '../ui/empty-state.js';
 
 const DataWindow = {};
 
   DataWindow.update = function (pane, bar) {
     const box = document.getElementById('dw-rows');
-    if (!box || !bar) return;
+    if (!box) return;
+    /* ROUND309 (roadmap P0-05): an empty data window used to be a blank box.
+       Compact variant — the panel is narrow and the point is "hover the chart". */
+    if (!bar) {
+      if (!EmptyState.showing(box)) EmptyState.render(box, COPY.datawindow);
+      return;
+    }
     if (box._sym !== pane.symbol) { box.innerHTML = ''; box._sym = pane.symbol; }
     const f = (v) => U.fmtPrice(v, pane.digits);
     const chg = bar.close - bar.open;

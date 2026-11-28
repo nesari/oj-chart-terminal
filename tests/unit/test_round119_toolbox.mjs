@@ -96,8 +96,15 @@ ok(/'a-switch' \+ \(armed \? ' on' : ''\)/.test(alertsSrc) &&
 ok(alertsSrc.includes("edit.addEventListener('click', () => Alerts.openManageDialog(a));") &&
    alertsSrc.includes("del.addEventListener('click', () => Alerts.remove(a.id));"),
   'edit/delete actions kept (manage dialog + Undo-toast remove)');
-ok(alertsSrc.includes("${icon('bell')}No alerts yet.") ,
-  'empty state shows the bell icon');
+/* ROUND309 (roadmap P0-05): the alerts panel used to inline its own empty state
+   with a hard-coded bell. All panels now share `ui/empty-state.js`, so this
+   asserts the AFFORDANCE survived (the empty state still exists and still shows a
+   bell) rather than pinning the old inline string, which is exactly the kind of
+   source-text assertion that blocks a refactor. */
+ok(/EmptyState\.render\(box, COPY\.alerts\)/.test(alertsSrc)
+  && /alerts:\s*\{\s*icon:\s*'bell'/.test(
+    fs.readFileSync('src/renderer/js/ui/empty-state.js', 'utf8')),
+  'empty state still shows the bell icon (now via the shared helper)');
 ok(/id="alert-loop-seg"[\s\S]*?data-v="1"[\s\S]*?data-v="2"[\s\S]*?data-v="3"[\s\S]*?data-v="5"[\s\S]*?data-v="inf"/.test(alertsSrc),
   'Repeat is now a segmented control (×1 ×2 ×3 ×5 ∞ Loop)');
 ok(/Alerts\.cfg\.loop = b\.dataset\.v === 'inf' \? 'inf' : parseInt\(b\.dataset\.v, 10\) \|\| 1;/.test(alertsSrc),

@@ -40,6 +40,47 @@ const U = {
   },
   html: function (node, h) { node.innerHTML = h; return node; },
 
+  /**
+   * ROUND309 (roadmap P0-05): make Tab cycle inside a dialog.
+   *
+   * Before this the app had TWO keyboard behaviours for dialogs: the Pine editor
+   * trapped Tab in its textarea, and every other dialog let Tab walk out of the
+   * modal and into the toolbar behind it — which then stole the next keystroke.
+   * The rule a user expects: while a modal is open, Tab cycles its own controls
+   * and never escapes.
+   *
+   * Focusables are queried in DOM order, which is the order a keyboard user
+   * reads. Hidden/disabled controls are skipped (a cycle that parks on an
+   * invisible button looks like a broken Tab).
+   */
+  trapTab: function (root, onCycle) {
+    if (!root) return () => {};
+    const SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const handler = (e) => {
+      if (e.key !== 'Tab') return;
+      const items = Array.from(root.querySelectorAll(SEL))
+        .filter((el) => !el.classList.contains('hidden')
+          && el.offsetParent !== null
+          && getComputedStyle(el).visibility !== 'hidden');
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      /* Focus is outside the dialog (clicked the backdrop, or focus went to
+         body): pull it back in rather than let it wander. */
+      if (!root.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
+      if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+      if (typeof onCycle === 'function') onCycle(active, items);
+    };
+    document.addEventListener('keydown', handler, true);
+    return () => document.removeEventListener('keydown', handler, true);
+  },
+
   /* ---- round 82: in-app prompt dialog ------------------------------
    * Electron's renderer does NOT implement window.prompt() — Chromium
    * silently returns null and logs "prompt() is not supported." (seen in

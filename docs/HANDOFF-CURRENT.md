@@ -10,7 +10,7 @@
 مخزن: `github.com/nesari/oj-chart-terminal` — **public** (از راند ۲۹۳).
 
 ```bash
-npm run verify      # دروازهٔ کامل: 188/188 unit + mt5 + smoke
+npm run verify      # دروازهٔ کامل: 189/189 unit + mt5 + smoke
 npm run check:e2e          # ۲۴ سوئیت Playwright زنده
 npm run check:e2e:panels   # سوئیت‌های نقشهٔ راه (جدا، تا بودجهٔ ۲۰ دقیقه‌ای نشکند)
 npm run check:e2e:ports    # تداخل پورت E2E (پیش‌نیاز شاردبندی)
@@ -91,6 +91,14 @@ npm run release -- --version X.Y.Z   # نسخه + changelog + تگ، همه با
 - **نتیجه:** لاگ همان سشن از **۱۴۵ خط (۱۲۹ خطا)** به **۱۶ خط (۰ خطا)** رسید.
 - **گیت:** `e2e_round301_tf_switch` — تعویض TF و نماد با اندیکاتور. با برگرداندن باگ، `bars=0` با `rows=5000` و `Value is null` بازتولید می‌شود.
 
+### جاروی یکدستی پنل‌ها (راند ۳۰۹ / فاز ۰ P0-05)
+- **Empty state یکسان برای همهٔ ۹ تب:** `ui/empty-state.js` با یک شکل (آیکون + عنوان + راهنما + دکمهٔ اقدام) و `COPY` مرکزی. پیش‌تر پنج پنل پنج کلاس داشتند و **سه‌تایشان هیچ CSS نداشتند** — یعنی متن خالی بدون استایل. `timesales` و `datawindow` هیچ empty state نداشتند (جعبهٔ خالی = «خراب»).
+- **`Tab` در همهٔ دیالوگ‌ها:** `U.trapTab()` focus را داخل مودال نگه می‌دارد (۱۲ Tab و ۶ Shift+Tab آزمایش شد) و با بستن **آزاد می‌شود** — وگرنه دیالوگ بعدی یک شنوندهٔ مرده به ارث می‌برد.
+- **باگ واقعی سرریز:** `#dg-filters` و `#dg-update` **هیچ CSS نداشتند**؛ ردیفی که ~۳۳۰px می‌خواهد در پنل ۲۸۵px سرریز می‌کرد — در هر دو تم. حالا wrap می‌شود. تا وقتی `scrollWidth` سنجیده نشود نامرئی است.
+- **گیت:** `e2e_round309_consistency.py` (۲۶) + `test_round309_consistency.mjs` (۴۶). E2E در هر دو تم اجرا می‌شود.
+- **اثبات شکستن (دیده شد):** حذف empty state از timesales ⟶ ۲ چک قرمز؛ `flex-wrap: nowrap` ⟶ «no tab overflows horizontally - ['diagnostics']».
+- **دو باگ که از قبل روی `main` بود و گیت من لخت کرد:** (۱) `test_round296` نسخهٔ `1.9.240` را سخت‌کد کرده بود و با **هر** ریلیز قرمز می‌شد — سه ریلیز قرمز مانده بود و کسی ندید. حالا نسخه را از `package.json` می‌خواند، و **گیت هم‌خوانی سند** هر سوئیتی را که نسخهٔ جاری را به‌صورت literal داشته باشد رد می‌کند. (۲) `test_round119` رشتهٔ inline empty state را assert می‌کرد و جلوی refactor را می‌گرفت.
+
 ### قالب تنظیمات اندیکاتور (راند ۳۰۸ / فاز ۰ P0-04)
 - **قالب per-type مثل TV:** «Save as…» / «Apply template ▾» / «Default» در دیالوگ اندیکاتور، با ذخیره در `mt5_ind_tpl`. کلید = `scriptId` (`builtin:rsi`)، پس قالب از مهاجرت ROUND299 جان سالم به‌در می‌برد.
 - **تغییرنام/حذف داخل همان منوی Apply** است، نه صفحهٔ مدیریت جدا. سقف ۳۰ قالب در هر نوع که قدیمی‌ترین‌ها را می‌اندازد.
@@ -150,9 +158,9 @@ npm run release -- --version X.Y.Z   # نسخه + changelog + تگ، همه با
 
 | مورد | وضعیت |
 |---|---|
-| `npm run verify` | ✅ 188/188 + mt5 + smoke |
+| `npm run verify` | ✅ 189/189 + mt5 + smoke |
 | E2E gate | ✅ 24/24 |
-| E2E panels gate | ✅ 4/13 نوشته‌شده، ۹ در انتظار فاز |
+| E2E panels gate | ✅ 5/13 نوشته‌شده، ۸ در انتظار فاز |
 | CI (main + tag) | ✅ Linux · Windows · macOS |
 | Release v1.9.233 | ✅ ۱۹/۱۹ گیت انتشار |
 | کانال آپدیت | ✅ با کلاینت ناشناس |

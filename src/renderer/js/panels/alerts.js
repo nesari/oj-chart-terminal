@@ -19,6 +19,7 @@ import { ObjectTree } from './objects.js';
 import { TradeAlerts } from '../trade/alerts.js';
 import { OT_NAME } from '../trade/state.js';
 import { PineUI } from '../chart/pine-ui.js'; /* ROUND279: Pine -> Alerts bridge */
+import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
 
 let audioCtx = null;
 
@@ -375,7 +376,7 @@ let audioCtx = null;
     const box = document.getElementById('alert-list');
     U.clear(box);
     if (!Alerts.list.length) {
-      box.innerHTML = `<div class="alert-empty">${icon('bell')}No alerts yet.<br>Click the bell in the top toolbar, or right-click the chart, to create one.</div>`;
+      EmptyState.render(box, COPY.alerts);
       return;
     }
     /* ROUND119 (user request): card rows — status edge + symbol + condition

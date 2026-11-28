@@ -12,6 +12,7 @@ import { TOOLS } from '../drawing/tools.js';
 import { Manager } from '../chart/manager.js';
 import { UI } from '../drawing/ui.js';
 import { RightPanel } from '../ui/rightpanel.js';
+import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
 
 const ObjectTree = {};
   const collapsed = new Set(); // collapsed type groups
@@ -47,8 +48,7 @@ const ObjectTree = {};
     if (!pane) return;
     const items = App.drawings.list(pane.symbol);
     if (!items.length) {
-      const e = U.el('div', 'obj-empty', list);
-      e.textContent = 'No objects on this chart yet. Draw something with the left toolbar.';
+      EmptyState.render(list, COPY.objects);
       return;
     }
     // group by type, keep insertion order of first appearance

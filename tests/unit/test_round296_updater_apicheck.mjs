@@ -19,6 +19,7 @@
 import { createRequire } from 'module';
 import Module from 'module';
 import https from 'node:https';
+import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 
 const require = createRequire(import.meta.url);
@@ -30,7 +31,11 @@ const ok = (cond, label, extra) => {
 };
 
 /* ---------- stub electron ---------- */
-let runningVersion = '1.9.228';
+/* Read BEFORE any stub uses it: `runningVersion` is initialised from this, and a
+   `const` declared below its first use is a TDZ crash, not a default. */
+const PKG_VERSION = JSON.parse(
+  fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+let runningVersion = PKG_VERSION;
 const fakeApp = {
   isPackaged: false,
   getVersion: () => runningVersion,
@@ -51,7 +56,17 @@ Module._load = function (request, parent, isMain) {
 };
 
 /* ---------- stub the releases API ---------- */
-let apiReply = { status: 200, body: JSON.stringify({ tag_name: 'v1.9.240', html_url: 'https://github.com/nesari/oj-chart-terminal/releases/tag/v1.9.240' }) };
+/* ROUND309: these were hard-coded to `1.9.240`, so the suite passed only while
+   the build happened to be older than that tag and went red on the very next
+   release — a stale version pin, the exact failure ROUND294's own test warns
+   about ("no test may pin a literal version"). The stub now derives a NEWER
+   version from the real package.json, so it cannot rot. */
+function bumpPatch(v) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
+  return m ? `${m[1]}.${m[2]}.${+m[3] + 1}` : '9.9.9';
+}
+const NEWER = bumpPatch(PKG_VERSION);
+let apiReply = { status: 200, body: JSON.stringify({ tag_name: 'v' + NEWER, html_url: 'https://github.com/nesari/oj-chart-terminal/releases/tag/v' + NEWER }) };
 https.get = (url, opts, cb) => {
   const req = new EventEmitter();
   req.destroy = () => {};
@@ -87,8 +102,8 @@ const log = (lvl, msg, ctx) => logs.push({ lvl, msg, ctx });
 
   const r = await u.check({ log });
   ok(r.state === 'available', 'check reports the newer version', r.state);
-  ok(r.version === '1.9.240', 'the version comes from the release tag', r.version);
-  ok(/releases\/tag\/v1\.9\.240/.test(r.notesUrl || ''), 'the release URL rides along', r.notesUrl);
+  ok(r.version === NEWER, 'the version comes from the release tag', r.version);
+  ok((r.notesUrl || '').includes('releases/tag/v' + NEWER), 'the release URL rides along', r.notesUrl);
   ok(r.canInstall === false, 'still cannot self-install', r.canInstall);
 
   /* the installer path must not have been touched */
@@ -102,7 +117,7 @@ const log = (lvl, msg, ctx) => logs.push({ lvl, msg, ctx });
 {
   const u = load();
   u.init({ log });
-  apiReply = { status: 200, body: JSON.stringify({ tag_name: 'v1.9.228', html_url: 'https://x/tag/v1.9.228' }) };
+  apiReply = { status: 200, body: JSON.stringify({ tag_name: 'v' + PKG_VERSION, html_url: 'https://x/tag/v' + PKG_VERSION }) };
   const r = await u.check({ log });
   ok(r.state === 'none', 'an equal version reports none (up to date)', r.state);
   ok(r.version == null, 'and offers no version to download', r.version);
@@ -154,7 +169,7 @@ const log = (lvl, msg, ctx) => logs.push({ lvl, msg, ctx });
   apiReply = { status: 200, body: JSON.stringify({ tag_name: 'v' + s.current, html_url: 'https://x' }) };
   const r = await u.check({ log });
   ok(r.state === 'none', 'the same app version reports up to date', r.state);
-  runningVersion = '1.9.228';
+  runningVersion = PKG_VERSION;
 }
 
 Module._load = origLoad;

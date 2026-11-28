@@ -2436,3 +2436,53 @@ body.theme-light .pn-kw { color: #1e53e5; }
 }
 .ind-tpl-ren:hover, .ind-tpl-del:hover { color: var(--text); background: var(--panel2); }
 .ind-tpl-ren svg, .ind-tpl-del svg { width: 14px; height: 14px; }
+
+/* ---------- shared empty state (ROUND309 / roadmap P0-05) ----------
+   Before this, five panels each invented a class for "there is nothing here"
+   and three of those classes had no CSS at all, so the same situation rendered
+   as unstyled text in some tabs and a centred block in others. One shape now:
+   icon + title + optional hint + optional single action. */
+.rt-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 7px; padding: 34px 18px; text-align: center; height: 100%;
+  box-sizing: border-box;
+}
+.rt-empty-ic { color: var(--text-dim); opacity: .75; line-height: 0; }
+.rt-empty-ic svg { width: 30px; height: 30px; }
+.rt-empty-title { color: var(--text); font-size: 13px; font-weight: 600; }
+.rt-empty-hint { color: var(--text-dim); font-size: 12px; line-height: 1.45; max-width: 260px; }
+.rt-empty-act {
+  margin-top: 4px; background: var(--blue); color: #fff; border: 0;
+  border-radius: 5px; padding: 6px 12px; font-size: 12px;
+  font-family: inherit; cursor: pointer;
+}
+.rt-empty-act:hover { filter: brightness(1.12); }
+/* narrow columns (data window) keep the text but drop the icon and the padding */
+.rt-empty-compact { padding: 16px 10px; gap: 4px; }
+.rt-empty-compact .rt-empty-title { font-size: 12px; }
+
+/* the same shape in the light theme, where --text-dim is already darker */
+body.theme-light .rt-empty-ic { opacity: .8; }
+
+/* ---------- diagnostics filter bar (ROUND309 / roadmap P0-05) ----------
+   `#dg-filters` had NO CSS at all. It holds four level buttons, a category
+   select, a search field and a pause button — a row that needs ~330px inside a
+   panel that is 285px wide, so it overflowed horizontally in both themes. That
+   is the "panels differ / clip at narrow widths" complaint, and it was invisible
+   until the sweep measured scrollWidth.
+   Wrapping is the right answer here, not shrinking: every control stays at a
+   usable size and the row grows downward. */
+#dg-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  padding: 5px 7px; border-bottom: 1px solid var(--border);
+  box-sizing: border-box; max-width: 100%; min-width: 0;
+}
+#dg-filters > * { min-width: 0; }
+#dg-levels { display: flex; gap: 2px; flex: 0 0 auto; }
+#dg-filters #dg-cat { flex: 1 1 80px; min-width: 60px; max-width: 100%; }
+#dg-filters #dg-search { flex: 1 1 90px; min-width: 60px; max-width: 100%; box-sizing: border-box; }
+#dg-filters .mini-btn { flex: 0 0 auto; }
+/* the update row has the same problem at narrow widths: a version string, a
+   state, and three buttons that can appear at once */
+#dg-update { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; max-width: 100%; min-width: 0; }
+#dg-update .dg-up-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; min-width: 0; }

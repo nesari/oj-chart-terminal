@@ -305,9 +305,14 @@ function buildDialog() {
       <button class="dlg-btn dlg-ghost" id="sc-reset-all">Reset all</button>
     </div>`;
 
+  /* ROUND309 (roadmap P0-05): Tab cycles the dialog's own controls.
+     Declared BEFORE `close` so the closure never runs before the binding is
+     initialised (TDZ would throw only on the first click, which is worse). */
+  const releaseTab = U.trapTab(dlg);
   const close = () => {
     back.classList.add('hidden');
     Shortcuts._recording = null;
+    releaseTab();
     if (!layer.querySelector('.dialog-backdrop:not(.hidden)')) layer.classList.add('hidden');
   };
   dlg.querySelector('#sc-close').addEventListener('click', close);

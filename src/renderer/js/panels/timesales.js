@@ -9,6 +9,7 @@
 import { U } from '../core/util.js';
 import { TZ } from '../../../core/timezone.js';
 import { App } from '../../../core/state.js';
+import { EmptyState, COPY } from '../ui/empty-state.js';
 
 const MAX = 400;
   const SHOW = 80;
@@ -33,6 +34,12 @@ const MAX = 400;
       if (!list) return;
       const tab = document.getElementById('tab-timesales');
       if (!tab || tab.classList.contains('hidden')) return; // render only when visible
+      /* ROUND309 (roadmap P0-05): an empty tick buffer used to render a blank
+         list, which reads as "broken", not "waiting". One shared empty state. */
+      if (!this._buf.length) {
+        if (!EmptyState.showing(list)) EmptyState.render(list, COPY.timesales);
+        return;
+      }
       if (!this._dirty) return;
       this._dirty = false;
       const pane = App.activePane;
