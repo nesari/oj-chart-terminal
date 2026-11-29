@@ -638,3 +638,25 @@ button.tst-chip.off i { background: var(--text-dim); }
 #sd-apply { font-size: 11px; font-weight: 700; }
 #sd-body { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
 #sd-overview > div:empty, #sd-trades > div:empty { padding: 0; }
+
+/* ---------- alert delivery settings (ROUND316 / roadmap P3-04) ---------- */
+.al-note {
+  font-size: 11px; line-height: 1.45; color: var(--text-dim);
+  padding: 4px 0 7px;
+}
+.al-row {
+  display: flex; align-items: center; gap: 8px; padding: 3px 0;
+  font-size: 12px; color: var(--text);
+}
+.al-row > span { flex: 0 0 118px; color: var(--text-dim); }
+.al-row input[type="text"] {
+  flex: 1 1 auto; min-width: 0; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 5px; color: var(--text);
+  font-family: inherit; font-size: 12px; padding: 4px 7px; outline: 0;
+}
+.al-row input[type="text"]:focus { border-color: var(--blue); }
+.al-tag {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .3px;
+  border: 1px solid var(--border2); border-radius: 3px;
+  padding: 0 5px; color: var(--text-dim); margin-right: 4px;
+}

@@ -215,6 +215,79 @@ def main():
             check('the price block is still rendered',
                   any('Open' in r for r in st3.get('priceRows', []) or []), st3.get('priceRows'))
 
+            # ---------------- copy (roadmap P2-02) ----------------
+            print('  -- copy the table / the row --')
+            # The "removing the indicators" block above may have left the panel
+            # closed; the copy test needs the panel visible (a hidden button is not
+            # clickable, which is not a product bug).
+            page.evaluate("""() => {
+              const content = document.getElementById('right-content');
+              if (content.classList.contains('hidden')) window.__app.RightPanel.showTab('datawindow');
+              const btn = document.querySelector('#right-tabs .rt-btn[data-tab="datawindow"]');
+              if (btn && !btn.classList.contains('active')) window.__app.RightPanel.showTab('datawindow');
+              const pane = window.__app.App.activePane;
+              window.__app.DataWindow.update(pane, pane.bars[pane.bars.length - 1]);
+            }""")
+            page.wait_for_timeout(500)
+            check('the data window panel is open for the copy test',
+                  page.evaluate("() => !document.getElementById('tab-datawindow').classList.contains('hidden')"))
+            page.evaluate("""() => {
+              const A = window.__app;
+              window.__copied = [];
+              try {
+                Object.defineProperty(navigator, 'clipboard', {
+                  configurable: true,
+                  value: { writeText: (t) => { window.__copied.push(t); return Promise.resolve(); } },
+                });
+              } catch (e) {}
+              A.DataWindow.init();
+            }""")
+            page.wait_for_timeout(200)
+            check('the copy buttons exist',
+                  page.evaluate("() => !!document.getElementById('dw-copy') && !!document.getElementById('dw-copy-row')"))
+            page.click('#dw-copy')
+            page.wait_for_timeout(400)
+            copied = page.evaluate("() => window.__copied.slice(-1)[0] || ''")
+            check('copying the table produced text', len(copied) > 20, copied[:60])
+            check('it is TSV (label<TAB>value lines)',
+                  '\t' in copied and copied.count('\n') >= 5, copied[:80])
+            check('it contains a price row', 'Open\t' in copied or 'Close\t' in copied, copied[:80])
+
+            # "copy row" must refuse when the panel is showing "now"
+            page.evaluate("""() => {
+              const A = window.__app;
+              const pane = A.App.activePane;
+              A.DataWindow.update(pane, pane.bars[pane.bars.length - 1]);
+              window.__copied = [];
+            }""")
+            page.wait_for_timeout(200)
+            page.click('#dw-copy-row')
+            page.wait_for_timeout(300)
+            refused = page.evaluate("() => window.__copied.length")
+            check('copying a row while not hovering copies nothing (it says why)', refused == 0, refused)
+
+            # and it works while hovering. The live chart calls update() with no
+            # index on every tick, so set the hovered state in the SAME evaluation
+            # as the click — otherwise the panel is back to "now" by the time the
+            # button runs, and the check fails for a reason that is not a bug.
+            hovering = page.evaluate("""() => {
+              const A = window.__app;
+              const pane = A.App.activePane;
+              const n = pane.bars.length;
+              A.DataWindow.update(pane, pane.bars[n - 30], n - 30);
+              const box = document.getElementById('dw-rows');
+              window.__copied = [];
+              A.DataWindow.copy(true);   // the same call the button makes
+              return {
+                hovering: !!box._hovering,
+                copied: (window.__copied || []).slice(-1)[0] || '',
+              };
+            }""")
+            check('the panel reports a hovered bar', hovering.get('hovering') is True, hovering)
+            rowCopy = hovering.get('copied') or ''
+            check('copying a row while hovering produces text', len(rowCopy) > 10, rowCopy[:60])
+            check('the row copy is also TSV', '\t' in rowCopy, rowCopy[:60])
+
             check('no console errors during the run', len(errs) == 0, errs[:3])
             browser.close()
     finally:

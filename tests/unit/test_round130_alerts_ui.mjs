@@ -38,8 +38,21 @@ const tabAlerts = (html.match(/<div class="rtab hidden" id="tab-alerts">[\s\S]*?
 check('index: #alert-list moved ABOVE the settings stack',
   tabAlerts.indexOf('id="alert-list"') > -1 &&
   tabAlerts.indexOf('id="alert-list"') < tabAlerts.indexOf('id="al-stack"'));
-check('index: the settings sections live inside #al-stack (notifications first, sound last, Pine alerts after)',
-  /<div id="al-stack">\s*<div id="trade-notify-log"><\/div>\s*<div id="trade-alert-settings"><\/div>\s*<div id="alert-sound-settings"><\/div>\s*<div id="pine-alert-settings"><\/div>\s*<\/div>/.test(tabAlerts));
+/* ROUND316: this used to pin the exact four `<div>`s in one regex, so adding any
+   section failed it — a layout change is not a regression. What matters is the
+   ORDER a user reads: the notification log, then trade alerts, then sound, then
+   (since R316) delivery, with Pine alerts last. */
+{
+  const inside = (tabAlerts.match(/<div id="al-stack">([\s\S]*?)<\/div>\s*<\/div>/) || [])[1] || '';
+  const order = ['trade-notify-log', 'trade-alert-settings', 'alert-sound-settings',
+    'alert-delivery-settings', 'pine-alert-settings'];
+  const seen = order.map((id) => tabAlerts.indexOf(`id="${id}"`));
+  check('index: the settings sections live inside #al-stack',
+    tabAlerts.indexOf('id="al-stack"') > -1 && seen.every((i) => i > tabAlerts.indexOf('id="al-stack"')),
+    seen.join(','));
+  check('index: the sections are in reading order (notifications first, Pine alerts last)',
+    seen.every((i, k) => i > 0 && (k === 0 || i > seen[k - 1])), seen.join(','));
+}
 check('css: #al-stack is a shrinking, scrolling column that never squeezes the list flat',
   /#al-stack \{[^}]*flex: 0 1 auto; min-height: 0; overflow-y: auto;/.test(panelsCss));
 check('css: #alert-list keeps a usable minimum height',

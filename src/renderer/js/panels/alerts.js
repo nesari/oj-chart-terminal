@@ -20,6 +20,8 @@ import { TradeAlerts } from '../trade/alerts.js';
 import { OT_NAME } from '../trade/state.js';
 import { PineUI } from '../chart/pine-ui.js'; /* ROUND279: Pine -> Alerts bridge */
 import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
+import * as Conds from './alert-conditions.js'; /* ROUND315: 13 TV conditions */
+import * as Delivery from './alert-delivery.js'; /* ROUND316: webhook/telegram/desktop */
 
 let audioCtx = null;
 
@@ -207,6 +209,107 @@ let audioCtx = null;
     }
   }
   Alerts.accToggle = accToggle; /* test/introspection facade */
+  /**
+   * ROUND316 (roadmap P3-04): the delivery settings block.
+   *
+   * Three switches and the fields each one needs, plus the honest sentence about
+   * the app having to stay open. A "Test" button per channel because the only way
+   * to know a webhook works is to send one, and asking the user to wait for a real
+   * market move is not a test.
+   */
+  function renderDeliverySettings() {
+    const box = document.getElementById('alert-delivery-settings');
+    if (!box) return;
+    const dOpen = Alerts._delOpen === true;
+    const setOpen = (v) => { Alerts._delOpen = v; };
+    const cfgW = Delivery.loadChannel('webhook');
+    const cfgT = Delivery.loadChannel('telegram');
+    const cfgD = Delivery.loadChannel('desktop');
+    const anyOn = cfgW.enabled || cfgT.enabled;
+    box.innerHTML = `
+      <div class="al-card${dOpen ? ' al-open' : ''}">
+        <div class="al-head" title="Deliver alerts outside the app">
+          <span class="al-ico">${icon('bell')}</span>
+          <span class="al-t">Outside the app</span>
+          <span class="al-tag">${anyOn ? 'on' : 'off'}</span>
+          <span class="al-chev">${icon('chevdown')}</span>
+        </div>
+        ${!dOpen ? '' : `
+        <div class="al-collapse"><div class="al-collapse-in">
+        <div class="al-body">
+          <div class="al-note">${U.esc(Delivery.describe())}</div>
+          <label class="al-row"><span>Desktop notification</span>
+            <input type="checkbox" id="ald-desktop"${cfgD.enabled ? ' checked' : ''}></label>
+          <label class="al-row"><span>Webhook (POST JSON)</span>
+            <input type="checkbox" id="ald-webhook-on"${cfgW.enabled ? ' checked' : ''}></label>
+          <div class="al-row"><span>URL</span>
+            <input type="text" id="ald-webhook-url" placeholder="https://example.com/hook" spellcheck="false" value="${U.esc(cfgW.url || '')}"></div>
+          <div class="al-row"><span>Headers</span>
+            <input type="text" id="ald-webhook-headers" placeholder="Authorization: Bearer …" spellcheck="false" value="${U.esc(cfgW.headers || '')}"></div>
+          <label class="al-row"><span>Telegram bot</span>
+            <input type="checkbox" id="ald-tg-on"${cfgT.enabled ? ' checked' : ''}></label>
+          <div class="al-row"><span>Bot token</span>
+            <input type="text" id="ald-tg-token" placeholder="123456:ABC…" spellcheck="false" value="${U.esc(cfgT.token || '')}"></div>
+          <div class="al-row"><span>Chat id</span>
+            <input type="text" id="ald-tg-chat" placeholder="-1001234567890" spellcheck="false" value="${U.esc(cfgT.chatId || '')}"></div>
+          <button class="mini-btn" id="ald-test">Send test alert</button>
+          <div class="al-note" id="ald-result"></div>
+        </div></div></div>`}
+      </div>`;
+    const head = box.querySelector('.al-head');
+    if (head) {
+      head.addEventListener('click', () => {
+        setOpen(!dOpen);
+        renderDeliverySettings();
+      });
+    }
+    if (!dOpen) return;
+    const save = (key, patch) => {
+      const c = Delivery.loadChannel(key);
+      Delivery.saveChannel(key, Object.assign(c, patch));
+    };
+    const onBox = (id, fn) => {
+      const el = box.querySelector(id);
+      if (el) el.addEventListener('change', () => fn(el.checked));
+    };
+    onBox('#ald-desktop', (v) => save('desktop', { enabled: v }));
+    onBox('#ald-webhook-on', (v) => { save('webhook', { enabled: v }); renderDeliverySettings(); });
+    onBox('#ald-tg-on', (v) => { save('telegram', { enabled: v }); renderDeliverySettings(); });
+    const onText = (id, fn) => {
+      const el = box.querySelector(id);
+      if (el) el.addEventListener('change', () => fn(el.value));
+    };
+    onText('#ald-webhook-url', (v) => save('webhook', { url: v.trim() }));
+    onText('#ald-webhook-headers', (v) => save('webhook', { headers: v }));
+    onText('#ald-tg-token', (v) => save('telegram', { token: v.trim() }));
+    onText('#ald-tg-chat', (v) => save('telegram', { chatId: v.trim() }));
+    const test = box.querySelector('#ald-test');
+    if (test) {
+      test.addEventListener('click', () => {
+        const res = box.querySelector('#ald-result');
+        if (res) res.textContent = 'Sending…';
+        const pane = App.activePane;
+        Delivery.deliver(
+          { symbol: (pane || {}).symbol || 'TEST', conditionLabel: 'Test' },
+          { message: 'Test alert from OJchart', price: pane && pane.bars.length ? pane.bars[pane.bars.length - 1].close : null },
+        ).then((r) => {
+          if (!res) return;
+          if (!r.results.length) { res.textContent = 'No channel is enabled yet.'; return; }
+          const bad = r.results.filter((x) => !x.ok);
+          const good = r.results.filter((x) => x.ok);
+          /* ROUND316: name BOTH sides. A "Failed: desktop …" line that omits the
+             webhook leaves the user unsure whether it was sent — and the whole
+             point of the test button is to answer that question. */
+          const parts = [];
+          if (good.length) parts.push('Sent to ' + good.map((x) => x.channel).join(', '));
+          if (bad.length) parts.push('Failed: ' + bad.map((b) => b.channel + ' — ' + b.error).join('; '));
+          res.textContent = parts.join(' · ') || 'Nothing was delivered';
+        });
+      });
+    }
+  }
+  Alerts.renderDeliverySettings = renderDeliverySettings;
+
   function renderSoundSettings() {
     const box = document.getElementById('alert-sound-settings');
     if (!box) return;
@@ -273,20 +376,73 @@ let audioCtx = null;
   }
   Alerts.renderSoundSettings = renderSoundSettings;
 
-  Alerts.create = function (symbol, cond, price) {
-    const a = { id: Date.now(), kind: 'price', symbol, cond, price, active: true, fired: false, created: Date.now(), firedAt: 0 };
+  /**
+   * ROUND315: alert ids used to be `Date.now()`, so two alerts created in the same
+   * millisecond got the SAME id — and `remove(id)` then removed both. A monotonic
+   * counter seeded above the highest existing id fixes it without changing the
+   * stored shape (numbers, so saved alerts keep working).
+   */
+  /**
+   * ROUND316: deliver an alert to the configured channels without ever throwing
+   * into the tick loop. A user's webhook being down is not a reason for the app
+   * to stop processing ticks.
+   */
+  function deliverQuietly(alert, message, price) {
+    try {
+      const out = Delivery.deliver(alert, { message, price, time: Date.now() });
+      if (out && typeof out.then === 'function') {
+        out.then((r) => {
+          const bad = (r.results || []).filter((x) => !x.ok && x.error);
+          if (bad.length) {
+            /* one line, once: a broken channel must be visible, not silent */
+            try { Log.warn('alert', 'delivery failed: ' + bad.map((b) => b.channel + ': ' + b.error).join('; ')); } catch (e) {}
+          }
+        }, () => {});
+      }
+    } catch (e) {
+      try { Log.warn('alert', 'delivery threw', e); } catch (er) {}
+    }
+  }
+
+  let idSeq = 0;
+  function nextId() {
+    for (const a of Alerts.list) {
+      const n = Number(a && a.id);
+      if (Number.isFinite(n) && n > idSeq) idSeq = n;
+    }
+    idSeq = Math.max(idSeq + 1, Date.now());
+    return idSeq;
+  }
+  Alerts._nextId = nextId;
+
+  Alerts.create = function (symbol, cond, price, opts) {
+    const o = opts || {};
+    const a = { id: nextId(), kind: 'price', symbol, cond, price, active: true, fired: false, created: Date.now(), firedAt: 0 };
+    /* ROUND315 (roadmap P3-01/P3-02): the extra fields a richer condition needs.
+       Only what the caller passed is stored, so a plain crossing alert stays as
+       small as it was and old saved alerts load unchanged. */
+    if (o.value2 != null) a.value2 = Number(o.value2);
+    if (o.pct != null) a.pct = Number(o.pct);
+    if (o.withinBars != null) a.withinBars = Number(o.withinBars);
+    if (o.message) a.message = String(o.message);
+    if (Array.isArray(o.conditions) && o.conditions.length) {
+      a.conditions = o.conditions;
+      a.op = o.op === 'or' ? 'or' : 'and';
+    }
     Alerts.list.push(a);
     save();
     render();
     if (Manager && Manager.applyPriceLines) for (const p of App.panes) if (p.symbol === symbol) Manager.applyPriceLines(p);
-    UI.toast(`Alert created: ${symbol} ${cond} ${price}`, 'ok');
+    const label = (Conds.BY_ID.get(cond) || {}).label || cond;
+    UI.toast(`Alert created: ${symbol} ${label}${price != null ? ' ' + price : ''}`, 'ok');
+    return a;
   };
 
   /* ROUND39: time-based alert — fires when the symbol's tick clock reaches
      `timeSec` (a CHART stamp, same base as the bars/axis). Drawn as a
      vertical mark by the overlay painter below. */
   Alerts.createTime = function (symbol, timeSec) {
-    const a = { id: Date.now(), kind: 'time', symbol, time: Math.round(timeSec), active: true, fired: false, created: Date.now() };
+    const a = { id: nextId(), kind: 'time', symbol, time: Math.round(timeSec), active: true, fired: false, created: Date.now() };
     Alerts.list.push(a);
     save();
     render();
@@ -453,12 +609,29 @@ let audioCtx = null;
       }
       let fire = false;
       const p = a.price;
-      switch (a.cond) {
-        case 'Crossing Up': fire = prev != null && prev < p && price >= p; break;
-        case 'Crossing Down': fire = prev != null && prev > p && price <= p; break;
-        case 'Crossing': fire = prev != null && ((prev < p && price >= p) || (prev > p && price <= p)); break;
-        case 'Greater Than': fire = price >= p; break;
-        case 'Less Than': fire = price <= p; break;
+      /* ROUND315 (roadmap P3-01): the vocabulary moved to `alert-conditions.js`
+         so all thirteen TradingView conditions (and the stateful ones — Entering/
+         Exiting Channel, Moving Up/Down) live in one tested place instead of a
+         five-case switch here. Legacy alerts carry `cond` as the old LABEL; the
+         module maps it, so saved alerts keep working. */
+      try {
+        /* The bars for bar-relative conditions (Moving Up %) come from the pane
+           that shows this symbol. `onTick` only receives the symbol, so resolve
+           the pane here — using a bare `pane` was a ReferenceError swallowed by
+           the catch below, which made EVERY alert silently never fire. */
+        const alertPane = (App.panes || []).find((pn) => pn.symbol === symbol) || App.activePane || null;
+        const bars = alertPane && Array.isArray(alertPane.bars) ? alertPane.bars : [];
+        /* Pass THE ALERT, not a copy: the channel conditions keep their memory on
+           `alert._mem`, and a throwaway object means the memory dies with the tick
+           — which is exactly "Entering Channel never fires" (found by the E2E:
+           `_mem` stayed null across three ticks). */
+        fire = Conds.evaluateAlert(a, {
+          price, prev, bars, barIndex: bars.length ? bars.length - 1 : null,
+        });
+      } catch (e) {
+        /* an alert must never break the tick stream */
+        fire = false;
+        Log.warn('alert', 'condition evaluation failed', e);
       }
       if (fire) {
         a.fired = true;
@@ -469,6 +642,10 @@ let audioCtx = null;
         UI.toast('Alert triggered: ' + msg, 'warn');
         try { window.electronAPI && window.electronAPI.notify('Price Alert', msg); } catch (e) {}
         playSound();
+        /* ROUND316 (roadmap P3-04): deliver to the configured channels. Fire and
+           forget: the tick handler must not wait on a webhook, and a failing
+           channel must not stop the toast or the sound above. */
+        deliverQuietly(a, msg, price);
         if (Manager && Manager.applyPriceLines) for (const pn of App.panes) if (pn.symbol === symbol) Manager.applyPriceLines(pn);
       }
     }
@@ -789,11 +966,21 @@ let audioCtx = null;
   Alerts.pollPineAlerts = pollPineAlerts;
 
   Alerts.init = function () {
+    /* ROUND316: the delivery module uses the same storage facade as every other
+       panel, injected at boot so the module itself stays testable in Node. */
+    try {
+      Delivery.setStorage({
+        get: (k, dflt) => U.lsGet(k, dflt),
+        set: (k, v) => U.lsSet(k, v),
+      });
+    } catch (e) {}
+
     document.getElementById('alert-new-btn').innerHTML = icon('plus');
     document.getElementById('alert-new-btn').addEventListener('click', () => {
       Toolbar.openAlertDialog(App.activePane ? App.activePane.symbol : null);
     });
     renderSoundSettings(); /* ROUND73: notification-sound settings block */
+    renderDeliverySettings(); /* ROUND316: webhook / telegram / desktop */
     renderTradeAlerts();   /* ROUND85E: trading-alerts settings block */
     renderNotifyLog();     /* ROUND128: trade-notification list block */
     renderPineAlerts();    /* ROUND279: Pine script alerts block */

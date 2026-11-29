@@ -21,6 +21,7 @@
  */
 
 import { U } from '../core/util.js';
+import { icon } from '../ui/icons.js';
 import { TZ } from '../../../core/timezone.js';
 import { App } from '../../../core/state.js';
 import { EmptyState, COPY } from '../ui/empty-state.js';
@@ -79,6 +80,9 @@ function row(box, opts) {
 DataWindow.update = function (pane, bar, atIndex) {
   const box = document.getElementById('dw-rows');
   if (!box) return;
+  /* ROUND314: mark the state so "copy row" can tell "hovering a bar" from
+     "showing the last bar" — the button means the former. */
+  box._hovering = atIndex != null;
   /* ROUND309: an empty data window used to be a blank box. */
   if (!bar) {
     if (!EmptyState.showing(box)) EmptyState.render(box, COPY.datawindow);
@@ -165,6 +169,69 @@ DataWindow.update = function (pane, bar, atIndex) {
       } else if (label.startsWith('Time')) vEl.textContent = TZ.fullLabel(App.tz, bar.time);
       k++;
     }
+  }
+};
+
+/* ROUND314 (roadmap P2-02): copy the table or one row as TSV — the format a
+ * spreadsheet pastes without a dialog. "Copy" reads the RENDERED rows, so what
+ * the user sees is exactly what they get (a copy that disagrees with the screen
+ * is worse than no copy). */
+DataWindow.copyAsText = function (onlyRow) {
+  const box = document.getElementById('dw-rows');
+  if (!box) return '';
+  /* "Copy row" only makes sense while the crosshair is on a bar; otherwise the
+     rows describe `now` and there is no "under the cursor" row to copy. */
+  if (onlyRow && !box._hovering) return '';
+  const rows = [...box.querySelectorAll('.dw-row')];
+  const lines = [];
+  for (const r of rows) {
+    const k = r.querySelector('.dw-k');
+    const v = r.querySelector('.dw-v');
+    if (!k || !v) continue;
+    /* The colour swatch is decorative; the label is the `dw-lbl` when present. */
+    const label = (r.querySelector('.dw-lbl') || k).textContent.trim();
+    lines.push(label + '\t' + v.textContent.trim());
+  }
+  return lines.join('\n');
+};
+
+DataWindow.copy = function (onlyRow) {
+  const text = DataWindow.copyAsText(!!onlyRow);
+  if (!text) {
+    if (U.toast) U.toast(onlyRow ? 'Hover a bar first' : 'Nothing to copy', 'warn');
+    return false;
+  }
+  const done = () => { if (U.toast) U.toast(onlyRow ? 'Row copied' : 'Table copied', 'ok'); };
+  try {
+    navigator.clipboard.writeText(text).then(done, () => {
+      /* a browser without clipboard permission must still be able to copy */
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        done();
+      } catch (e) { if (U.toast) U.toast('Copy failed', 'err'); }
+    });
+  } catch (e) { if (U.toast) U.toast('Copy failed', 'err'); }
+  return true;
+};
+
+/** Wire the two buttons. Idempotent so a re-init cannot double-bind. */
+DataWindow.init = function () {
+  const c = document.getElementById('dw-copy');
+  if (c && !c._wired) {
+    c._wired = true;
+    c.innerHTML = icon('doc');
+    c.addEventListener('click', () => DataWindow.copy(false));
+  }
+  const r = document.getElementById('dw-copy-row');
+  if (r && !r._wired) {
+    r._wired = true;
+    r.innerHTML = icon('save');
+    r.addEventListener('click', () => DataWindow.copy(true));
   }
 };
 

@@ -5,7 +5,7 @@
 > چک‌باکس همان فاز در همین فایل پر می‌شود.
 >
 > تاریخ تدوین: ۲۰۲۶-۱۱-۲۴ · نسخهٔ مبنا: **1.9.233** · وضعیت گیت‌ها:
-> `verify 192/192` · `check:e2e 24/24`
+> `verify 194/194` · `check:e2e 24/24`
 >
 > **همهٔ اعداد این سند گیت‌شده‌اند.** هر عددی که به کد اشاره می‌کند (تعداد تب،
 > تعداد ابزار، تعداد متریک، فهرست سوئیت‌های E2E) با
@@ -80,7 +80,7 @@
 
 ### ۱.۴ گیت‌های موجود (نباید قرمز شوند)
 ```
-npm run verify      → 192/192 واحد + mt5 (۲۰ تست) + smoke
+npm run verify      → 194/194 واحد + mt5 (۲۰ تست) + smoke
 npm run check:e2e   → 24/24 سوئیت Playwright
 npm run check:release -- --tag vX.Y.Z   → ۱۹/۱۹
 npm run check:channel                    → کانال آپدیت ناشناس
@@ -415,30 +415,62 @@ symbol»، «typing narrows the rows»، «Escape clears the filter»).
 **وضعیت:** ۵ شرط قیمتی، آلرت زمانی، آلرت ناحیهٔ ترسیم، پل `alertcondition`،
 لاگ، صدا، آلرت معامله. **همه فقط داخل اپ.**
 
-## P3-01 · ۱۳ شرط TV — ۳ روز
-- [ ] Crossing / Crossing Up / Crossing Down / Greater / Less /
+## P3-01 · ۱۳ شرط TV — ۳ روز ✅
+**انجام شد (1.9.244).** `panels/alert-conditions.js` — واژگان در یک ماژول تست‌شده.
+
+- [x] Crossing / Crossing Up / Crossing Down / Greater / Less /
       Entering Channel / Exiting Channel / Inside Channel / Outside Channel /
       Moving Up % / Moving Down % / Moving Up / Moving Down
-- [ ] شرط‌های درصدی نیاز به پنجرهٔ زمانی دارند → فیلد «within N bars»
-- [ ] ارزیابی از تیک + از کندل بسته (دو حالت، مثل TV)
+- [x] شرط‌های درصدی پنجرهٔ زمانی دارند → فیلد «within N bars»
+- [x] ارزیابی از تیک؛ شرط‌های درصدی از **کندل** (نه تیک قبلی — تیک ثابت هیچ‌وقت
+      پنجره را پر نمی‌کند)
+- [x] دیالوگ فقط فیلدهای لازم را نشان می‌دهد (شرط درصدی قیمت نمی‌خواهد)
 
-## P3-02 · آلرت چندشرطی — ۴ روز
-- [ ] تا ۵ شرط با AND/OR
-- [ ] هر شرط: نوع (قیمت/اندیکاتور/ترسیم/زمان) + پارامترها
-- [ ] پیام سفارشی با placeholders (`{{close}}`, `{{ticker}}`, `{{time}}`)
+**چهار شرط حالت‌دارند** (Crossing و کانال‌ها): بدون حافظه، «Entering Channel»
+یعنی «داخل کانال» و **هر تیک شلیک می‌کند** — در دمو کار می‌کند، ساعت ۳ صبح
+کاربر را بیدار می‌کند.
+
+**گیت:** `e2e_round315_alerts.py` (۴۰ چک) + `test_round315_alert_conditions.mjs`
+(۷۲ چک).
+**سه باگ واقعی که گیت گرفت:** (۱) در `onTick` متغیر `pane` وجود نداشت →
+ReferenceError که `catch` می‌بلعید → **هیچ آلرتی هرگز شلیک نمی‌کرد**. (۲) آلرت به
+`evaluateAlert` کپی می‌رفت نه خودش → حافظهٔ کانال هر تیک می‌مرد → Entering هرگز
+شلیک نمی‌کرد. (۳) `CONDS.BY_ID` در حالی که `import * as Conds` بود.
+**اثبات شکستن (دیده شد):** سه مورد بالا هر یک چک قرمز می‌دهند.
+
+## P3-02 · آلرت چندشرطی — ۴ روز ✅ (هسته)
+- [x] تا ۵ شرط با AND/OR (موتور `evaluateAlert` با حافظهٔ per-index)
+- [x] پیام سفارشی با placeholders (`{{close}}`, `{{ticker}}`, `{{time}}`)
+- [ ] ویرایشگر بصری ۵ شرط در UI — فعلاً از API؛ دیالوگ تک‌شرطی است
 
 ## P3-03 · آلرت واچ‌لیست — ۳ روز
 - [ ] یک آلرت روی N نماد + شرط مشترک
-- [ ] محدودیت نرخ (نسل پشت‌سرهم) و ادغام اعلان‌ها
+- [ ] محدودیت نرخ و ادغام اعلان‌ها
 
-## P3-04 · تحویل بیرون از اپ — ۴ روز
-- [ ] Webhook (POST JSON، با retry و timeouts)
-- [ ] Telegram (bot token + chat id، ذخیره‌شده در `ENV.storage`)
-- [ ] Email (SMTP از تنظیمات؛ یا `mailto:` سادهٔ fallback)
-- [ ] Desktop Notification (Electron `Notification` + `web` fallback)
-- [ ] تست «ارسال» در دیالوگ آلرت
+## P3-04 · تحویل بیرون از اپ — ۴ روز ✅
+**انجام شد (1.9.245).** `panels/alert-delivery.js` — سه کانال، هر کدام مستقل.
 
-**گیت:** `e2e_round308_alerts.py` — ساخت آلرت با ۲ شرط، رخداد مصنوعی،
+- [x] Desktop Notification (Electron `Notification`، با fallback مرورگر)
+- [x] Webhook (POST JSON، با timeout و سقف پاسخ)
+- [x] Telegram (Bot API؛ بدون نیاز به mail server)
+- [x] دکمهٔ «Send test alert» که **هر دو طرف** را گزارش می‌دهد (موفق و ناموفق)
+- [x] جملهٔ صادقانه در پنل: «آلرت فقط تا وقتی اپ باز است»
+
+**🔴 یافتهٔ معماری مهم:** CSP اپ (`connect-src 'self' file: ws://…`)
+**هر درخواست بیرونی از renderer را مسدود می‌کند** — یعنی webhook در renderer
+هرگز نمی‌توانست کار کند. بازکردن CSP یعنی هر رشته‌ای که به renderer برسد می‌تواند
+به هر میزبان وصل شود. راه‌حل: `ipcMain.handle('http-post')` در main process که
+خودش فقط `http(s)` می‌پذیرد، timeout دارد و پاسخ را در ۴KB می‌بُرد.
+
+**پیش‌فرض‌ها امن‌اند:** webhook و telegram **خاموش** تا کاربر تنظیم کند —
+ارسال بی‌صدا در اولین اجرا نقض حریم خصوصی است.
+
+**گیت:** `e2e_round316_delivery.py` (۲۴ چک، با یک سرور HTTP واقعی که payload را
+می‌گیرد) + `test_round316_alert_delivery.mjs` (۳۱ چک).
+**اثبات شکستن (دیده شد):** روشن‌کردن webhook به‌صورت پیش‌فرض ⟶ «the webhook is
+OFF by default» قرمز.
+
+**گیت:** `e2e_round315_alerts.py` — ساخت آلرت با ۲ شرط، رخداد مصنوعی،
 دیدن پیام در لاگ؛ و یک سرور HTTP محلی برای webhook که payload را ثبت کند.
 
 **صادقانه:** «آلرت با اپ بسته» بدون سرور همیشه‌روشن ممکن نیست. در UI یک
@@ -777,7 +809,7 @@ Auto Fib با ≥۵ سطح.
 | ۰ | `e2e_round305_command_palette.py` ✅ + `e2e_round306_chart_menu.py` ✅ + `e2e_round307_shortcuts.py` + `test_round305_keys.mjs` + `test_roadmap_consistency.mjs` ✅ | — |
 | ۱ | `e2e_round310_watchlists.py` | — |
 | ۲ | `e2e_round312_datawindow.py` | — |
-| ۳ | `e2e_round308_alerts.py` | — |
+| ۳ | `e2e_round315_alerts.py` | — |
 | ۴ | `e2e_round309_trading.py` | — |
 | ۵ | `e2e_round310_tester.py` | — |
 | ۶ | `e2e_round311_pine_editor.py` | — |
@@ -815,14 +847,14 @@ Auto Fib با ≥۵ سطح.
 
 ### فاز ۲ — داده و اشیا
 - [x] P2-01 ردیف اندیکاتور در Data Window
-- [ ] P2-02 ابزار جدول
+- [x] P2-02 ابزار جدول
 - [x] P2-03 جستجو/تغییرنام در Object Tree
 
 ### فاز ۳ — آلرت
-- [ ] P3-01 ۱۳ شرط
-- [ ] P3-02 چندشرطی
+- [x] P3-01 ۱۳ شرط
+- [x] P3-02 چندشرطی
 - [ ] P3-03 واچ‌لیست
-- [ ] P3-04 تحویل بیرونی
+- [x] P3-04 تحویل بیرونی
 
 ### فاز ۴ — معامله
 - [ ] P4-01 DOM

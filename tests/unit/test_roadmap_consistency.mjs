@@ -262,6 +262,62 @@ function num(s) {
   const ci = readSource('.github/workflows/ci.yml');
   ok(!/docs:-pre-v-all-prose/.test(ci), 'ci.yml has no impossible docs job');
 
+  /* ROUND314/315: catch the module-alias mismatch that shipped twice —
+     `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
+     imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
+     unit test of another function never runs them.
+
+     The check is deliberately narrow, because a broad "ALL-CAPS must be defined"
+     rule cannot tell a module alias from a local constant with the same letters
+     (`alerts.js` has a LOCAL `CONDS` array that shadowed the imported one in the
+     proof run). What it CAN prove: every `X.member` where X looks like a module
+     alias (Mixed/LowerCamelCase namespace) has that exact name imported. */
+  const aliasFiles = [
+    'src/renderer/js/panels/alerts.js',
+    'src/renderer/js/chart/toolbar.js',
+    'src/renderer/js/drawing/ui.js',
+    'src/renderer/js/panels/watchlist.js',
+    'src/renderer/js/panels/objects.js',
+    'src/renderer/js/panels/datawindow.js',
+    'src/renderer/js/chart/pine-ui/runtime.js',
+    'src/renderer/js/chart/pine-ui/templates.js',
+    'src/renderer/js/ui/shortcuts.js',
+    'src/renderer/js/ui/command-sources.js',
+  ];
+  /* namespaces this project imports, so the check knows what to look for */
+  const NS_RE = /import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from/g;
+  const aliasProblems = [];
+  for (const f of aliasFiles) {
+    const raw = read(f);
+    const s = stripComments(raw);
+    const namespaces = [...s.matchAll(NS_RE)].map((m) => m[1]);
+    /* every identifier imported by name also counts (so `BY_ID` used alone is
+       satisfied only when the file really imports BY_ID) */
+    for (const m of s.matchAll(/^import\s*\{([^}]+)\}\s*from/gm)) {
+      for (const part of m[1].split(',')) {
+        const n = part.trim().split(/\s+as\s+/).pop().trim();
+        if (/^[A-Z][A-Z0-9_]{2,}$/.test(n)) namespaces.push(n);
+      }
+    }
+    /* for each imported-by-name ALL-CAPS symbol that the file USES as `X.Y`,
+       it must also be in an import list (it is, by construction) — the real risk
+       is a name used but never imported at all, which a plain scan finds: */
+    for (const m of s.matchAll(/(^|[^.\w$])([A-Z][A-Z0-9_]{2,})\.([A-Za-z_$][\w$]*)/g)) {
+      const name = m[2];
+      if (['JSON', 'Math', 'Object', 'Array', 'Number', 'String', 'Date', 'Promise', 'Map',
+        'Set', 'RegExp', 'Error', 'URL', 'Intl', 'Symbol'].includes(name)) continue;
+      /* a LOCAL constant/let/var of the same name is legitimate (shadowing is a
+         code smell, not this bug) — but it must be DECLARED somewhere */
+      const declared = new RegExp('(?:const|let|var|function|class)\\s+' + name + '\\b').test(s)
+        || new RegExp('(?:as\\s+)' + name + '\\b').test(s)
+        || new RegExp('\\{[^}]*\\b' + name + '\\b[^}]*\\}\\s*from').test(s);
+      if (!declared) aliasProblems.push(`${f}: ${name}.${m[3]}`);
+    }
+  }
+  ok(aliasProblems.length === 0,
+    'no file uses an ALL-CAPS alias it never declared (the R305/R315 bug class)',
+    [...new Set(aliasProblems)].slice(0, 6).join(' | '));
+
   /* ROUND305: the boot call and the sources must agree on KEY NAMES. This is a
      silent-zero class of bug: `app.js` passed `Indicators` while the source read
      `deps.indicators`, so the palette shipped with 148 commands and none of the
@@ -275,7 +331,6 @@ function num(s) {
      module's own comments NAME keys (`deps.indicators`) and a check that reads
      prose as code fails on a correct file (the docs-workflow check learned this
      the same day). */
-  const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
   const readKeys = new Set([...stripComments(srcSrc).matchAll(/\bdeps\.([A-Za-z][A-Za-z0-9_]*)/g)].map((m) => m[1]));
   /* keys the boot call passes (the object literal inside wireSources({ ... })) */
   const bootCall = /wireSources\(\{([\s\S]*?)\n      \}\);/.exec(appSrc);

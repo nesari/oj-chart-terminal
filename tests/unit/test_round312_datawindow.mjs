@@ -116,5 +116,25 @@ const ok = (cond, label, extra) => {
   ok(/\.dw-swatch-none \{/.test(css), 'a plot without a colour still gets a visible marker');
 }
 
+/* ---------- E. copy (roadmap P2-02) ---------- */
+{
+  const src2 = read('src/renderer/js/panels/datawindow.js');
+  const html2 = read('src/renderer/index.html');
+  ok(/DataWindow\.copyAsText = function \(onlyRow\)/.test(src2), 'the copy builder exists');
+  ok(/label \+ '\\t' \+ v\.textContent\.trim\(\)/.test(src2),
+    'it builds TSV (a spreadsheet pastes it without a dialog)');
+  ok(/if \(onlyRow && !box\._hovering\) return '';/.test(src2),
+    '"copy row" refuses when the panel is not showing a hovered bar');
+  ok(/navigator\.clipboard\.writeText/.test(src2), 'it uses the clipboard API');
+  ok(/document\.execCommand\('copy'\)/.test(src2),
+    'it falls back for a browser that denies the clipboard');
+  ok(/id="dw-copy"/.test(html2) && /id="dw-copy-row"/.test(html2),
+    'both buttons exist in the markup');
+  ok(/DataWindow\.init = function \(\)/.test(src2), 'the buttons are wired by an init');
+  ok(/if \(c && !c\._wired\)/.test(src2), 'init is idempotent (a re-boot cannot double-bind)');
+  const app = read('src/renderer/js/app.js');
+  ok(/DataWindow\.init/.test(app), 'the app calls DataWindow.init() at boot');
+}
+
 console.log(`\nROUND312 datawindow: ${pass} passed, ${fail} failed.`);
 process.exit(fail ? 1 : 0);

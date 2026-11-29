@@ -33,6 +33,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
      and `target=_blank` opens a blank window with no navigation. The URL is
      validated in main (https + an allow-list host), never trusted here. */
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  /* ROUND316: alert delivery to a webhook/Telegram must leave the renderer.
+     The page's CSP (`connect-src 'self' file: ws://…`) correctly blocks arbitrary
+     outbound HTTP — widening it would open the renderer to any host an injected
+     string names. Posting from the MAIN process keeps the CSP strict and puts the
+     network call where the app already talks to the outside world. */
+  httpPost: (url, body, headers) => ipcRenderer.invoke('http-post', { url, body, headers }),
 });
 
 /* ROUND122: chart-tab undock / dock-back (Chrome-style detachable tabs).

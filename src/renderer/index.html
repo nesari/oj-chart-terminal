@@ -219,11 +219,18 @@
               <div id="trade-notify-log"></div>
               <div id="trade-alert-settings"></div>
               <div id="alert-sound-settings"></div>
+              <!-- ROUND316 (roadmap P3-04): out-of-app delivery. -->
+              <div id="alert-delivery-settings"></div>
               <div id="pine-alert-settings"></div>
             </div>
           </div>
           <div class="rtab hidden" id="tab-datawindow">
             <div class="rhead">Data Window
+              <!-- ROUND314 (roadmap P2-02): copy the table. Reading a number off
+                   a panel and retyping it into a spreadsheet is the smallest
+                   possible feature and the most-requested one. -->
+              <button class="mini-btn" id="dw-copy" title="Copy the whole table"></button>
+              <button class="mini-btn" id="dw-copy-row" title="Copy the row under the cursor"></button>
               <button class="mini-btn rt-close" title="Close panel"></button>
             </div>
             <div id="dw-rows"></div>

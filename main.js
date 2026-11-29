@@ -822,6 +822,43 @@ ipcMain.handle('open-external', async (e, url) => {
     return { ok: false, error: String(err && err.message || err) };
   }
 });
+/* ROUND316 — outbound POST for alert delivery (webhook / Telegram).
+ *
+ * This lives in MAIN, not the renderer, for one concrete reason: the page's CSP
+ * correctly blocks arbitrary outbound HTTP (`connect-src 'self' file: ws://…`),
+ * and widening it would let any string that reached the renderer call any host.
+ *
+ * It is still constrained on this side:
+ *   - http/https only, so `file:` and `javascript:` are impossible;
+ *   - loopback is allowed (a local automation hook is a real use case and a
+ *     local-only POST cannot exfiltrate anything off the machine);
+ *   - a hard timeout, so an alert during a market move cannot hang the app;
+ *   - a size cap on the response, so a hostile server cannot exhaust memory.
+ */
+ipcMain.handle('http-post', async (e, payload) => {
+  const { url, body, headers } = payload || {};
+  try {
+    const u = new URL(String(url || ''));
+    if (!/^https?:$/.test(u.protocol)) return { ok: false, error: 'only http(s) URLs' };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (er) {} }, 8000);
+    try {
+      const res = await fetch(u.toString(), {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}),
+        body: JSON.stringify(body == null ? {} : body),
+        signal: ctrl.signal,
+      });
+      const text = await res.text().catch(() => '');
+      return { ok: !!res.ok, status: res.status, body: String(text).slice(0, 4096) };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    return { ok: false, error: String(err && err.message || err) };
+  }
+});
+
 updater.subscribe((s) => {
   for (const w of BrowserWindow.getAllWindows()) {
     try { if (!w.isDestroyed()) w.webContents.send('update-state', s); } catch (e) {}

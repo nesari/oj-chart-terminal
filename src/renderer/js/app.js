@@ -43,6 +43,7 @@ import './drawing/tools2.js';
 import { UI } from './drawing/ui.js';
 import { Watchlist } from './panels/watchlist.js';
 import { WatchlistLists as Watchlists } from './panels/watchlist-lists.js';
+import * as AlertDelivery from './panels/alert-delivery.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -183,6 +184,7 @@ function boot() {
       }
     } catch (e) {}
     if (TimeSales) TimeSales.init();
+    if (DataWindow && DataWindow.init) DataWindow.init(); /* ROUND314: copy buttons */
     if (Compare) Compare.init();
     Manager.init();
     /* ROUND299: built-in indicators are Pine scripts now, so the Indicators UI
@@ -459,6 +461,8 @@ function boot() {
       Shortcuts,
       /* ROUND310: the named watchlists, so the E2E can drive them directly. */
       Watchlists,
+      /* ROUND316: the delivery channels (webhook/telegram/desktop). */
+      alertDelivery: AlertDelivery,
     };
   }
 

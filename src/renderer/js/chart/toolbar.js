@@ -16,6 +16,7 @@ import { UI } from '../drawing/ui.js';
 import { Alerts } from '../panels/alerts.js';
 import { Replay } from '../panels/replay.js';
 import { RightPanel } from '../ui/rightpanel.js';
+import * as CONDS from '../panels/alert-conditions.js'; /* ROUND315: 13 TV conditions */
 
 const Toolbar = {};
 
@@ -1352,14 +1353,19 @@ const Toolbar = {};
     dlg.innerHTML = `<h3>Create Alert on ${sym}<button class="mini-btn dlg-x">${icon('x')}</button></h3>
       <label>Condition
         <select id="al-cond">
-          <option>Crossing Up</option>
-          <option>Crossing Down</option>
-          <option>Crossing</option>
-          <option>Greater Than</option>
-          <option>Less Than</option>
+          ${CONDS.CONDITIONS.map((c) => `<option value="${c.id}">${c.label}</option>`).join('')}
         </select>
       </label>
-      <label>Price<input type="text" id="al-price" value="${lastPrice != null ? lastPrice : ''}" spellcheck="false"></label>
+      <label id="al-price-row">Price<input type="text" id="al-price" value="${lastPrice != null ? lastPrice : ''}" spellcheck="false"></label>
+      <!-- ROUND315: channel conditions need two bounds; percent conditions need a
+           threshold and a lookback in BARS. Showing the right fields for the chosen
+           condition is the difference between a dialog and a form the user guesses at. -->
+      <label id="al-lo-row" class="hidden">Lower bound<input type="text" id="al-lo" spellcheck="false"></label>
+      <label id="al-pct-row" class="hidden">Percent<input type="text" id="al-pct" value="1" spellcheck="false"></label>
+      <label id="al-bars-row" class="hidden">Within (bars)<input type="text" id="al-bars" value="5" spellcheck="false"></label>
+      <label>Message (optional)
+        <input type="text" id="al-msg" placeholder="{{ticker}} {{condition}} at {{close}}" spellcheck="false">
+      </label>
       <div class="dlg-actions">
         <button class="dlg-btn dlg-ghost" id="al-cancel">Cancel</button>
         <button class="dlg-btn dlg-primary" id="al-create">Create</button>
@@ -1383,12 +1389,49 @@ const Toolbar = {};
     dlg.querySelector('#al-cancel').addEventListener('click', close);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
     dlg.querySelector('#al-create').addEventListener('click', () => {
+      const id = dlg.querySelector('#al-cond').value;
       const price = parseFloat(dlg.querySelector('#al-price').value);
-      if (!isFinite(price) || price <= 0) { dlg.querySelector('#al-price').style.borderColor = '#f23645'; return; }
-      const cond = dlg.querySelector('#al-cond').value;
-      Alerts.create(sym, cond, price);
+      const lo = parseFloat(dlg.querySelector('#al-lo').value);
+      const pct = parseFloat(dlg.querySelector('#al-pct').value);
+      const bars = parseInt(dlg.querySelector('#al-bars').value, 10);
+      const msg = String(dlg.querySelector('#al-msg').value || '').trim();
+      /* ROUND315: validate only the fields the chosen condition actually uses —
+         demanding a price for a percent condition is why forms feel broken. */
+      const needChannel = CONDS.needsChannel(id);
+      const needPct = /^moving_(up|dn)_pct$/.test(id);
+      if (!needChannel && !needPct && (!isFinite(price) || price <= 0)) {
+        dlg.querySelector('#al-price').style.borderColor = '#f23645';
+        return;
+      }
+      if (needChannel && (!isFinite(price) || !isFinite(lo))) {
+        dlg.querySelector('#al-price').style.borderColor = '#f23645';
+        dlg.querySelector('#al-lo').style.borderColor = '#f23645';
+        return;
+      }
+      if (needPct && (!isFinite(pct) || pct <= 0)) {
+        dlg.querySelector('#al-pct').style.borderColor = '#f23645';
+        return;
+      }
+      Alerts.create(sym, id, price, {
+        value2: needChannel ? lo : undefined,
+        pct: needPct ? pct : undefined,
+        withinBars: needPct ? (isFinite(bars) ? bars : 5) : undefined,
+        message: msg || undefined,
+      });
       close();
     });
+    /* show the fields this condition needs, hide the rest */
+    const syncFields = () => {
+      const id = dlg.querySelector('#al-cond').value;
+      const needChannel = CONDS.needsChannel(id);
+      const needPct = /^moving_(up|dn)_pct$/.test(id);
+      dlg.querySelector('#al-price-row').classList.toggle('hidden', needPct);
+      dlg.querySelector('#al-lo-row').classList.toggle('hidden', !needChannel);
+      dlg.querySelector('#al-pct-row').classList.toggle('hidden', !needPct);
+      dlg.querySelector('#al-bars-row').classList.toggle('hidden', !needPct);
+    };
+    dlg.querySelector('#al-cond').addEventListener('change', syncFields);
+    syncFields();
     setTimeout(() => dlg.querySelector('#al-price').focus(), 40);
   };
 
