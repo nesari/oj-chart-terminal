@@ -67,7 +67,9 @@ def serve_http():
 OPEN_JS = """() => {
   const A = window.__app;
   A.Toolbar.openAlertDialog(A.App.activePane.symbol, 1.1);
-  const sel = document.querySelector('#al-cond');
+  /* ROUND317 moved the condition select into the editor rows (`.ae-cond`), so the
+     old single `#al-cond` no longer exists. The vocabulary check follows it. */
+  const sel = document.querySelector('.al-editor .ae-cond') || document.querySelector('#al-cond');
   if (!sel) return { error: 'no dialog' };
   return {
     options: [...sel.options].map((o) => ({ value: o.value, label: o.textContent })),
@@ -75,20 +77,22 @@ OPEN_JS = """() => {
 }"""
 
 FIELDS_JS = """(id) => {
-  const sel = document.querySelector('#al-cond');
+  const sel = document.querySelector('.al-editor .ae-cond') || document.querySelector('#al-cond');
   sel.value = id;
   sel.dispatchEvent(new Event('change', { bubbles: true }));
-  const vis = (el) => !!(el && !el.closest('label').classList.contains('hidden'));
+  const row = sel.closest('.ae-row') || document.querySelector('.al-editor');
+  const vis = (el) => !!(el && !el.classList.contains('hidden') && !el.closest('.hidden'));
+  const f = (cls) => row.querySelector('.' + cls);
   return {
-    price: vis(document.querySelector('#al-price')),
-    lo: vis(document.querySelector('#al-lo')),
-    pct: vis(document.querySelector('#al-pct')),
-    bars: vis(document.querySelector('#al-bars')),
+    price: vis(f('ae-f-price')),
+    lo: vis(f('ae-f-lo')),
+    pct: vis(f('ae-f-pct')),
+    bars: vis(f('ae-f-bars')),
   };
 }"""
 
 CLOSE_JS = """() => {
-  const x = document.querySelector('.dialog-backdrop .dlg-x');
+  const x = document.querySelector('.al-editor .dlg-x') || document.querySelector('.dialog-backdrop .dlg-x');
   if (x) x.click();
   return !document.querySelector('.dialog-backdrop:not(.hidden)');
 }"""

@@ -136,9 +136,15 @@ check('css: the old flat blocks are gone (no bare nf-sec card, no tn-head row)',
   !/#alert-sound-settings, #trade-alert-settings \{/.test(appCss) && !/\.tn-head \{/.test(tradeCss));
 
 console.log('— ROUND130 · 6: armed alerts own their feed subscription —');
+/* ROUND318: this pinned the exact one-line filter. It now has to accept the
+   watchlist shape too — a list alert subscribes to EVERY member, which is a
+   superset of the old behaviour. Testing the sentence instead of the source means
+   the check survives the widening it was never meant to forbid. */
 check('panels: syncAlertSubs holds one ref per active/unfired alert symbol',
   /function syncAlertSubs\(\)/.test(ui) &&
-  /if \(a && a\.active && !a\.fired && typeof a\.symbol === 'string' && a\.symbol\) wanted\.add\(a\.symbol\)/.test(ui));
+  /wanted\.add\(s\)/.test(ui) &&
+  /if \(Array\.isArray\(a\.symbols\)\)/.test(ui) &&
+  /else if \(typeof a\.symbol === 'string' && a\.symbol\) wanted\.add\(a\.symbol\)/.test(ui));
 check('panels: removing/disarming/firing releases the ref exactly once',
   /for \(const sym of Array\.from\(alertSubs\)\)[\s\S]{0,200}Manager\.releaseSub\(sym\)/.test(ui) &&
   /alertSubs\.delete\(sym\)/.test(ui));

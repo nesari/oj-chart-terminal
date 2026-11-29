@@ -404,6 +404,56 @@ let audioCtx = null;
     }
   }
 
+  /**
+   * ROUND318 (roadmap P3-03): one condition across N symbols.
+   *
+   * TradingView calls this a watchlist alert; the shape here is one record with
+   * `symbols: []` instead of `symbol: ''`, so the panel shows ONE row (not forty)
+   * and every symbol gets a subscription.
+   *
+   * Rate limiting: forty symbols crossing the same level in the same second would
+   * produce forty toasts. They are coalesced into one message that names how many
+   * symbols fired — the user needs to know the market moved, not to be buried.
+   */
+  Alerts.createList = function (symbols, cond, price, opts) {
+    const list = [...new Set((symbols || []).map((s) => String(s || '').toUpperCase()).filter(Boolean))];
+    if (!list.length) return null;
+    const o = opts || {};
+    const a = {
+      id: nextId(), kind: 'price', symbols: list, cond, price,
+      active: true, fired: false, created: Date.now(), firedAt: 0,
+      value2: o.value2 != null ? Number(o.value2) : undefined,
+      pct: o.pct != null ? Number(o.pct) : undefined,
+      withinBars: o.withinBars != null ? Number(o.withinBars) : undefined,
+      message: o.message ? String(o.message) : undefined,
+    };
+    if (o.conditions && o.conditions.length) { a.conditions = o.conditions; a.op = o.op === 'or' ? 'or' : 'and'; }
+    Alerts.list.push(a);
+    save();
+    render();
+    const label = (Conds.BY_ID.get(cond) || {}).label || cond;
+    UI.toast(`Watchlist alert: ${label} on ${list.length} symbol${list.length === 1 ? '' : 's'}`, 'ok');
+    return a;
+  };
+
+  /**
+   * How a fired watchlist alert is announced.
+   *
+   * `firedSymbols` accumulates during ONE tick pass so the toast can say "3
+   * symbols" instead of three toasts. The list is cleared by the caller when the
+   * pass ends (see `onTick`).
+   */
+  function announceList(a, firedSymbols) {
+    const n = firedSymbols.length;
+    const names = firedSymbols.slice(0, 3).join(', ') + (n > 3 ? ` +${n - 3}` : '');
+    const msg = n === 1
+      ? `${names} ${a.cond} ${a.price}`
+      : `${n} symbols ${a.cond} ${a.price}: ${names}`;
+    UI.toast('Watchlist alert: ' + msg, 'warn');
+    try { window.electronAPI && window.electronAPI.notify('Watchlist alert', msg); } catch (e) {}
+    return msg;
+  }
+
   let idSeq = 0;
   function nextId() {
     for (const a of Alerts.list) {
@@ -510,7 +560,13 @@ let audioCtx = null;
     if (!Manager || !Manager.acquireSub || !Manager.releaseSub) return;
     const wanted = new Set();
     for (const a of Alerts.list) {
-      if (a && a.active && !a.fired && typeof a.symbol === 'string' && a.symbol) wanted.add(a.symbol);
+      if (!a || !a.active || a.fired) continue;
+      /* ROUND318 (roadmap P3-03): a watchlist alert watches N symbols, so every
+         one of them needs a live subscription — otherwise the alert is armed and
+         silent, which is the worst possible state for an alert. */
+      if (Array.isArray(a.symbols)) {
+        for (const s of a.symbols) if (typeof s === 'string' && s) wanted.add(s);
+      } else if (typeof a.symbol === 'string' && a.symbol) wanted.add(a.symbol);
     }
     for (const sym of Array.from(alertSubs)) {
       if (wanted.has(sym)) continue;
@@ -545,7 +601,13 @@ let audioCtx = null;
       const main = U.el('div', 'a-main', row);
       const top = U.el('div', 'a-top', main);
       const sym = U.el('span', 'a-sym', top);
-      sym.textContent = a.symbol;
+      /* ROUND318 (roadmap P3-03): a watchlist alert shows ONE row naming how many
+         symbols it covers, instead of forty rows the user has to scroll past. */
+      const isList = Array.isArray(a.symbols);
+      sym.textContent = isList
+        ? `${a.symbols.length} symbols` + (a._fired && a._fired.length ? ` (${a._fired.join(', ')})` : '')
+        : a.symbol;
+      if (isList) sym.title = a.symbols.join(', ');
       const chip = U.el('span', 'a-chip' + (a.kind === 'time' ? ' a-chip-time' : ''), top);
       const price = U.el('span', 'a-price', top);
       if (a.kind === 'time') {
@@ -553,7 +615,7 @@ let audioCtx = null;
         price.textContent = fmtClock(a.time);
       } else {
         chip.textContent = a.cond;
-        price.textContent = U.fmtPrice(a.price, priceDigits(a.symbol));
+        price.textContent = U.fmtPrice(a.price, priceDigits(isList ? (a.symbols[0] || 'EURUSD') : a.symbol));
       }
       const sub = U.el('div', 'a-sub', main);
       if (a.fired) {
@@ -590,7 +652,11 @@ let audioCtx = null;
     Alerts.last[symbol] = price;
     let changed = false;
     for (const a of Alerts.list) {
-      if (a.symbol !== symbol || !a.active || a.fired) continue;
+      /* ROUND318: a watchlist alert watches a SET, so membership replaces equality.
+         Keeping the old single-symbol path untouched means every saved alert keeps
+         working without a migration. */
+      const watches = Array.isArray(a.symbols) ? a.symbols.includes(symbol) : a.symbol === symbol;
+      if (!watches || !a.active || a.fired) continue;
       /* ROUND39: time-based alerts ride the same tick stream — the tick's
          server time (chart stamp, same base as barTimes) reaching the target
          fires the alert, so it works on live charts AND in bar replay. */
@@ -634,6 +700,15 @@ let audioCtx = null;
         Log.warn('alert', 'condition evaluation failed', e);
       }
       if (fire) {
+        /* ROUND318 (roadmap P3-03): a watchlist alert must not fire forty toasts
+           for forty symbols. The symbols are collected during this tick pass and
+           announced once; a single-symbol alert keeps the old wording exactly. */
+        if (Array.isArray(a.symbols)) {
+          a._fired = a._fired || [];
+          if (!a._fired.includes(symbol)) a._fired.push(symbol);
+          changed = true;
+          continue;
+        }
         a.fired = true;
         a.active = false;
         a.firedAt = Date.now();     /* ROUND128: shown in the alert details */
@@ -650,8 +725,44 @@ let audioCtx = null;
       }
     }
     pollPineAlerts(); /* ROUND279: drain live Pine alerts on every tick stream */
+    /* ROUND318: the announcement must happen once for a BURST of ticks, not once
+       per tick. `onTick` is called once per symbol, so a synchronous sweep here
+       announced the FIRST symbol and closed the alert before the second tick
+       arrived (found by the E2E: "1 symbol" for a three-symbol crossing).
+       Deferring to a microtask lets every tick in the same burst land first. */
+    if (Alerts.list.some((a) => Array.isArray(a.symbols) && a._fired && a._fired.length)) {
+      if (!Alerts._announceQueued) {
+        Alerts._announceQueued = true;
+        Promise.resolve().then(() => {
+          Alerts._announceQueued = false;
+          flushListAlerts();
+        });
+      }
+    }
     if (changed) { save(); render(); }
   };
+
+  /** ROUND318: announce and close every list alert that collected symbols. */
+  function flushListAlerts() {
+    let changed = false;
+    for (const a of Alerts.list) {
+      if (!Array.isArray(a.symbols) || !a._fired || !a._fired.length) continue;
+      const firedSymbols = a._fired.slice();
+      a._fired = [];
+      a.fired = true;
+      a.active = false;
+      a.firedAt = Date.now();
+      const last = firedSymbols[firedSymbols.length - 1];
+      const price = Alerts.last[last] != null ? Alerts.last[last] : a.price;
+      const msg = announceList(a, firedSymbols);
+      playSound();
+      deliverQuietly(a, msg, price);
+      changed = true;
+    }
+    if (changed) { save(); render(); }
+    return changed;
+  }
+  Alerts.flushListAlerts = flushListAlerts;
 
   /* ================= ROUND85E: Trading alerts (the user's trades) =================
      A self-contained settings block inside the Alerts panel, next to the

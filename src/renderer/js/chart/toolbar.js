@@ -16,7 +16,7 @@ import { UI } from '../drawing/ui.js';
 import { Alerts } from '../panels/alerts.js';
 import { Replay } from '../panels/replay.js';
 import { RightPanel } from '../ui/rightpanel.js';
-import * as CONDS from '../panels/alert-conditions.js'; /* ROUND315: 13 TV conditions */
+import { buildEditor, buildMessageField } from '../panels/alert-editor.js'; /* ROUND317 */
 
 const Toolbar = {};
 
@@ -1340,42 +1340,45 @@ const Toolbar = {};
     setTimeout(() => input.focus(), 40);
   };
 
-  /* ---------- alert dialog ---------- */
+  /* ---------- alert dialog (ROUND317: multi-condition editor) ---------- */
   Toolbar.openAlertDialog = function (presetSymbol, presetPrice) {
     const layer = document.getElementById('popup-layer');
     layer.classList.remove('hidden');
     U.clear(layer);
     const back = U.el('div', 'dialog-backdrop', layer);
-    const dlg = U.el('div', 'dialog', back);
+    const dlg = U.el('div', 'dialog al-editor', back);
     const sym = presetSymbol || (App.activePane ? App.activePane.symbol : 'EURUSD');
-    /* ROUND39: a right-click preset wins; otherwise prefill with the last tick */
+    /* a right-click preset wins; otherwise prefill with the last tick */
     const lastPrice = presetPrice != null ? presetPrice : (typeof Alerts !== 'undefined' ? Alerts.lastPrice(sym) : null);
-    dlg.innerHTML = `<h3>Create Alert on ${sym}<button class="mini-btn dlg-x">${icon('x')}</button></h3>
-      <label>Condition
-        <select id="al-cond">
-          ${CONDS.CONDITIONS.map((c) => `<option value="${c.id}">${c.label}</option>`).join('')}
-        </select>
-      </label>
-      <label id="al-price-row">Price<input type="text" id="al-price" value="${lastPrice != null ? lastPrice : ''}" spellcheck="false"></label>
-      <!-- ROUND315: channel conditions need two bounds; percent conditions need a
-           threshold and a lookback in BARS. Showing the right fields for the chosen
-           condition is the difference between a dialog and a form the user guesses at. -->
-      <label id="al-lo-row" class="hidden">Lower bound<input type="text" id="al-lo" spellcheck="false"></label>
-      <label id="al-pct-row" class="hidden">Percent<input type="text" id="al-pct" value="1" spellcheck="false"></label>
-      <label id="al-bars-row" class="hidden">Within (bars)<input type="text" id="al-bars" value="5" spellcheck="false"></label>
-      <label>Message (optional)
-        <input type="text" id="al-msg" placeholder="{{ticker}} {{condition}} at {{close}}" spellcheck="false">
-      </label>
-      <div class="dlg-actions">
-        <button class="dlg-btn dlg-ghost" id="al-cancel">Cancel</button>
-        <button class="dlg-btn dlg-primary" id="al-create">Create</button>
-      </div>`;
-    /* ROUND311 BUGFIX: this dialog had NO Escape handler. Closing it with Escape
-       is the obvious gesture, and without it the backdrop stayed `.dialog-
-       backdrop:not(.hidden)` forever — which made `modalOpen` true in app.js and
-       killed EVERY chart shortcut until the user found the X button. Found by the
-       watchlist E2E, which noticed Delete had stopped working after visiting this
-       dialog. */
+
+    dlg.innerHTML = `<h3>Create Alert on ${U.esc(sym)}<button class="mini-btn dlg-x">${icon('x')}</button></h3>`;
+
+    /* ROUND318 (roadmap P3-03): scope. A watchlist alert is one condition across
+       every symbol in the active list — TradingView's most-used alert, and the one
+       that used to require forty dialogs. */
+    const listSyms = (() => {
+      try {
+        const a = App.watchlist || [];
+        return [...new Set(a.map((s) => String(s || '').toUpperCase()).filter(Boolean))];
+      } catch (e) { return []; }
+    })();
+    const scopeBox = U.el('div', 'ae-scope', dlg);
+    scopeBox.innerHTML = `
+      <span class="ae-scope-l">Applies to</span>
+      <label class="ae-pill"><input type="radio" name="ae-scope" value="one" checked><span>${U.esc(sym)}</span></label>
+      <label class="ae-pill${listSyms.length ? '' : ' disabled'}"><input type="radio" name="ae-scope" value="list"${listSyms.length ? '' : ' disabled'}><span>Watchlist (${listSyms.length})</span></label>`;
+
+    /* ROUND317 (roadmap P3-02): the editor builds the condition rows, the match
+       mode and the message field. The engine has supported AND/OR since R315, but
+       the dialog only ever created ONE condition — a feature a user could not
+       reach. */
+    const editor = buildEditor(dlg, { lastPrice, defaultCondition: 'cross_up' });
+    const msgField = buildMessageField(dlg);
+
+    const actions = U.el('div', 'dlg-actions', dlg);
+    actions.innerHTML = '<button class="dlg-btn dlg-ghost" id="al-cancel">Cancel</button>'
+      + '<button class="dlg-btn dlg-primary" id="al-create">Create</button>';
+
     let releaseTab = U.trapTab(dlg);
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     const close = () => {
@@ -1386,53 +1389,40 @@ const Toolbar = {};
     };
     document.addEventListener('keydown', onKey);
     dlg.querySelector('.dlg-x').addEventListener('click', close);
-    dlg.querySelector('#al-cancel').addEventListener('click', close);
+    actions.querySelector('#al-cancel').addEventListener('click', close);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
-    dlg.querySelector('#al-create').addEventListener('click', () => {
-      const id = dlg.querySelector('#al-cond').value;
-      const price = parseFloat(dlg.querySelector('#al-price').value);
-      const lo = parseFloat(dlg.querySelector('#al-lo').value);
-      const pct = parseFloat(dlg.querySelector('#al-pct').value);
-      const bars = parseInt(dlg.querySelector('#al-bars').value, 10);
-      const msg = String(dlg.querySelector('#al-msg').value || '').trim();
-      /* ROUND315: validate only the fields the chosen condition actually uses —
-         demanding a price for a percent condition is why forms feel broken. */
-      const needChannel = CONDS.needsChannel(id);
-      const needPct = /^moving_(up|dn)_pct$/.test(id);
-      if (!needChannel && !needPct && (!isFinite(price) || price <= 0)) {
-        dlg.querySelector('#al-price').style.borderColor = '#f23645';
-        return;
-      }
-      if (needChannel && (!isFinite(price) || !isFinite(lo))) {
-        dlg.querySelector('#al-price').style.borderColor = '#f23645';
-        dlg.querySelector('#al-lo').style.borderColor = '#f23645';
-        return;
-      }
-      if (needPct && (!isFinite(pct) || pct <= 0)) {
-        dlg.querySelector('#al-pct').style.borderColor = '#f23645';
-        return;
-      }
-      Alerts.create(sym, id, price, {
-        value2: needChannel ? lo : undefined,
-        pct: needPct ? pct : undefined,
-        withinBars: needPct ? (isFinite(bars) ? bars : 5) : undefined,
+
+    actions.querySelector('#al-create').addEventListener('click', () => {
+      const got = editor.collect();
+      if (!got.ok) { editor.markError(got.error); return; }
+      editor.clearError();
+      const msg = String(msgField.input.value || '').trim();
+      const first = got.conditions[0];
+      const multi = got.conditions.length > 1;
+      const scopeEl = dlg.querySelector('input[name="ae-scope"]:checked');
+      const scope = scopeEl ? scopeEl.value : 'one';
+      const opts = {
+        value2: first.value2,
+        pct: first.pct,
+        withinBars: first.withinBars,
         message: msg || undefined,
-      });
+        /* one condition stays the LEGACY shape (so saved alerts and the panel's
+           row renderer keep working); two or more use the engine's list form */
+        conditions: multi ? got.conditions : undefined,
+        op: multi ? got.op : undefined,
+      };
+      if (scope === 'list' && listSyms.length) {
+        Alerts.createList(listSyms, first.id, first.value, opts);
+      } else {
+        Alerts.create(sym, first.id, first.value, opts);
+      }
       close();
     });
-    /* show the fields this condition needs, hide the rest */
-    const syncFields = () => {
-      const id = dlg.querySelector('#al-cond').value;
-      const needChannel = CONDS.needsChannel(id);
-      const needPct = /^moving_(up|dn)_pct$/.test(id);
-      dlg.querySelector('#al-price-row').classList.toggle('hidden', needPct);
-      dlg.querySelector('#al-lo-row').classList.toggle('hidden', !needChannel);
-      dlg.querySelector('#al-pct-row').classList.toggle('hidden', !needPct);
-      dlg.querySelector('#al-bars-row').classList.toggle('hidden', !needPct);
-    };
-    dlg.querySelector('#al-cond').addEventListener('change', syncFields);
-    syncFields();
-    setTimeout(() => dlg.querySelector('#al-price').focus(), 40);
+
+    setTimeout(() => {
+      const first = dlg.querySelector('.ae-price');
+      if (first) first.focus();
+    }, 40);
   };
 
   /* ---------- ROUND49: order ticket from the price (+) menu (demo terminal).

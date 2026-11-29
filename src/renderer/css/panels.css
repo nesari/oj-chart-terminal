@@ -660,3 +660,57 @@ button.tst-chip.off i { background: var(--text-dim); }
   border: 1px solid var(--border2); border-radius: 3px;
   padding: 0 5px; color: var(--text-dim); margin-right: 4px;
 }
+
+/* ---------- multi-condition alert editor (ROUND317 / roadmap P3-02) ---------- */
+.al-editor { width: 520px; }
+.ae-rows { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 10px; max-height: 44vh; overflow-y: auto; }
+.ae-row {
+  border: 1px solid var(--border); border-radius: 7px; background: var(--panel);
+  padding: 6px 8px 8px;
+}
+.ae-row-h { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ae-num { font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--text-dim); }
+.ae-row-h .ae-del { margin-left: auto; }
+.ae-del.disabled { opacity: .3; pointer-events: none; }
+.ae-row-b { display: flex; flex-wrap: wrap; gap: 5px; align-items: flex-end; }
+.ae-cond {
+  flex: 1 1 150px; min-width: 120px; background: var(--panel2);
+  border: 1px solid var(--border2); border-radius: 5px; color: var(--text);
+  font-family: inherit; font-size: 12px; padding: 4px 6px; outline: 0;
+}
+.ae-f { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
+.ae-f.hidden { display: none; }
+.ae-f > span { font-size: 10px; color: var(--text-dim); }
+.ae-f input {
+  width: 78px; box-sizing: border-box; background: var(--panel2);
+  border: 1px solid var(--border2); border-radius: 5px; color: var(--text);
+  font-family: inherit; font-size: 12px; padding: 4px 6px; outline: 0;
+}
+.ae-f input:focus { border-color: var(--blue); }
+.ae-match { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ae-match-l { font-size: 12px; color: var(--text-dim); }
+.ae-pill { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12px; color: var(--text); }
+.ae-pill input { margin: 0; }
+.ae-add { margin-bottom: 8px; }
+.ae-note { font-size: 11px; line-height: 1.45; color: var(--text-dim); }
+.ae-note.ae-err { color: var(--red); }
+.ae-msg { margin: 8px 0; }
+.ae-msg label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
+.ae-msg input {
+  width: 100%; box-sizing: border-box; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 5px; color: var(--text);
+  font-family: inherit; font-size: 12px; padding: 5px 8px; outline: 0;
+}
+.ae-msg input:focus { border-color: var(--blue); }
+.ae-vars { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ae-var {
+  background: var(--panel2); border: 1px solid var(--border2); border-radius: 10px;
+  color: var(--text-dim); font-family: inherit; font-size: 10px; padding: 1px 7px;
+  cursor: pointer;
+}
+.ae-var:hover { color: var(--text); border-color: var(--blue); }
+
+/* ROUND318 (P3-03): the alert scope picker */
+.ae-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.ae-scope-l { font-size: 12px; color: var(--text-dim); }
+.ae-pill.disabled { opacity: .45; }

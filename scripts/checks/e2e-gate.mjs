@@ -147,6 +147,8 @@ const PANEL_SUITES = [
   'e2e_round314_drawing_extra.py',     /* P10 */
   'e2e_round315_alerts.py',            /* P3-01/02 */
   'e2e_round315_screener.py',          /* P11 */
+  'e2e_round317_alert_editor.py',      /* P3-02 UI */
+  'e2e_round318_watchlist_alert.py',    /* P3-03 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];

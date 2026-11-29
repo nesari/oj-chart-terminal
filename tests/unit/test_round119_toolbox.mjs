@@ -88,7 +88,8 @@ console.log('— ROUND119d: the Alerts panel redesign —');
 ok(/function render\(\) \{[\s\S]*?const armed = a\.active && !a\.fired;[\s\S]*?'alert-row' \+ \(a\.fired \? ' done' : ''\) \+ \(armed \? ' armed' : ''\)/.test(alertsSrc),
   'alert rows carry armed/done status classes');
 ok(/'a-chip' \+ \(a\.kind === 'time' \? ' a-chip-time' : ''\)/.test(alertsSrc) &&
-   alertsSrc.includes("chip.textContent = a.cond;") && alertsSrc.includes('U.fmtPrice(a.price, priceDigits(a.symbol))'),
+   alertsSrc.includes("chip.textContent = a.cond;") &&
+   /U\.fmtPrice\(a\.price, priceDigits\(/.test(alertsSrc),
   'condition chip + price cells (time alerts get the Time chip + clock)');
 ok(/'a-switch' \+ \(armed \? ' on' : ''\)/.test(alertsSrc) &&
    alertsSrc.includes("tog.addEventListener('click', () => Alerts.toggle(a.id));"),
