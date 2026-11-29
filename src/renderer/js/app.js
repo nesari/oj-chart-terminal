@@ -44,6 +44,7 @@ import { UI } from './drawing/ui.js';
 import { Watchlist } from './panels/watchlist.js';
 import { WatchlistLists as Watchlists } from './panels/watchlist-lists.js';
 import * as AlertDelivery from './panels/alert-delivery.js';
+import { Ladder } from './trade/ladder.js'; /* ROUND319: order ladder */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -102,6 +103,17 @@ function boot() {
 
     App.feed = App.feed || new Feed((/^ws\d*=(.+)$/.exec((location.search || '').slice(1)) || [])[1] && 'ws://' + (/^ws\d*=(.+)$/.exec((location.search || '').slice(1)))[1]);
     (App.onTickHooks || []).forEach((f) => App.feed.onTick.push(f));
+    /* ROUND319 (roadmap P4-01): the ladder listens to the same tick stream. It
+       throttles its own paint, so an unopened ladder costs one function call per
+       tick (accumulating into a Map), not forty DOM writes. */
+    App.feed.onTick.push((symbol, price, time, volume, bid, ask) => {
+      try {
+        if (!Ladder.isOpen()) return;
+        if (App.activePane && App.activePane.symbol !== symbol) return;
+        Ladder._tickDirty = true;
+        Ladder.tick(price, volume, bid, ask);
+      } catch (e) {}
+    });
 
     // right panel: the icon rail is FIXED at the far right edge (TV); clicking
     // a rail icon opens its panel to the LEFT of the rail (the chart + its
@@ -463,6 +475,8 @@ function boot() {
       Watchlists,
       /* ROUND316: the delivery channels (webhook/telegram/desktop). */
       alertDelivery: AlertDelivery,
+      /* ROUND319: the order ladder, so the E2E can drive it. */
+      Ladder,
     };
   }
 

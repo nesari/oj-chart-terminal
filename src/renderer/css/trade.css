@@ -847,3 +847,43 @@ body.theme-light .tt-modechip.demo { background: rgba(230, 128, 0, .12); color: 
 /* the ticket fills its body in BOTH mode containers (one element, re-homed) */
 #trade-ticket { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 #tab-trade #tr-demo #trade-ticket { flex: 0 0 auto; }
+
+/* ---------- DOM / Ladder (ROUND319 / roadmap P4-01) ---------- */
+.lad-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.lad-top {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  border-bottom: 1px solid var(--border); font-size: 12px;
+}
+.lad-sym { font-weight: 700; color: var(--text); }
+.lad-mid { margin-left: auto; font-family: ui-monospace, Consolas, monospace; color: var(--text); }
+.lad-badge {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .3px;
+  border: 1px solid var(--green); border-radius: 3px; padding: 0 5px; color: var(--green);
+}
+.lad-head {
+  display: flex; justify-content: space-between; padding: 3px 8px;
+  font-size: 10px; text-transform: uppercase; letter-spacing: .3px; color: var(--text-dim);
+}
+.lad-body { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+.lad-row {
+  display: flex; align-items: center; gap: 6px; position: relative;
+  padding: 1px 8px; font-size: 11px; cursor: pointer;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.lad-row:hover { background: var(--panel2); }
+.lad-p { flex: 0 0 74px; color: var(--text); }
+.lad-bar { position: absolute; left: 84px; top: 1px; bottom: 1px; opacity: .28; border-radius: 2px; }
+.lad-bid .lad-bar { background: var(--green); }
+.lad-ask .lad-bar { background: var(--red); }
+.lad-mid .lad-bar { background: var(--text-dim); }
+.lad-sz { margin-left: auto; color: var(--text-dim); font-size: 10px; }
+.lad-bid .lad-p { color: var(--green); }
+.lad-ask .lad-p { color: var(--red); }
+.lad-row.lad-last { outline: 1px solid var(--blue); outline-offset: -1px; }
+.lad-note {
+  padding: 5px 8px; border-top: 1px solid var(--border);
+  font-size: 10px; line-height: 1.4; color: var(--text-dim);
+}
+.lad-note.hidden { display: none; }
+.lad-badge.hidden { display: none; }
+.lad-empty { padding: 18px 10px; text-align: center; color: var(--text-dim); font-size: 12px; }

@@ -51,6 +51,7 @@ import { Replay } from '../panels/replay.js';
 import { Trade, OT, OT_NAME } from './state.js';
 import { TradeRoute } from './route.js';
 import { TradeModify } from './modify.js';
+import { Ladder } from './ladder.js'; /* ROUND319: order ladder */
 import {
   mround, clampVol, demoProfit, demoMargin, baseUsdRate,
   pendingTriggered, barStopsHit, priceStopsHit, stopsCheck,
@@ -1398,6 +1399,29 @@ function buildPanel() {
     gear.innerHTML = icon('gear');
     gear.title = 'Demo account settings (balance / leverage / spread / stop-out)';
     gear.addEventListener('click', () => E.cfgSec.classList.toggle('hidden'));
+  }
+
+  /* ROUND319 (roadmap P4-01): the order ladder. It lives inside the Trading tab,
+     above the account columns, so it sits where an order is placed rather than in
+     a dialog the user has to remember to open. */
+  const lad = document.getElementById('rtt-ladder');
+  if (lad && !lad.dataset.rttWired) {
+    lad.dataset.rttWired = '1';
+    lad.innerHTML = icon('grid');
+    lad.title = 'Order ladder (depth from ticks)';
+    lad.addEventListener('click', () => {
+      const host = document.getElementById('lad-host');
+      if (!host) return;
+      if (Ladder.isOpen()) {
+        Ladder.close();
+        host.classList.add('hidden');
+        lad.classList.remove('on');
+        return;
+      }
+      host.classList.remove('hidden');
+      lad.classList.add('on');
+      Ladder.build(host, App.activePane);
+    });
   }
 }
 
