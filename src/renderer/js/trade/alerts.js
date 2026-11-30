@@ -39,6 +39,7 @@ import { U } from '../core/util.js';
 import { Trade, OT_NAME } from './state.js';
 import { TradeRoute } from './route.js';
 import { Log } from '../../../core/logger.js';
+import { eventOf, severityOf } from './trade-sound.js';
 
 const K_CFG = 'mt5_tralert_cfg';
 const K_NLOG = 'mt5_trnotify_log';
@@ -142,6 +143,10 @@ const TradeAlerts = {
     this._emit();
   },
 
+  /** Public raise, for an event that is not a book diff (ROUND322: a stop-out).
+   *  Kept as a method so nothing outside reaches into `_fire`. */
+  fire(type, info) { this._fire(type, info); },
+
   /* ---------- ROUND128: the user-manageable notification list ---------- */
   /* capture is gated ONLY by cfg.notifyLog (default OFF) — the per-type
      sound switches keep governing the toast/sound path exactly as before */
@@ -151,6 +156,11 @@ const TradeAlerts = {
     this.nlog.unshift({
       id: ev.at + '-' + Math.random().toString(36).slice(2, 8),
       type: ev.type, msg: ev.msg, at: ev.at,
+      /* ROUND322: the event class and the severity are stored WITH the row so a
+         reloaded log keeps its colours and its filter chips without re-deriving
+         them from a type table that may have grown since. `eventOf` is the one
+         place that knows an open is a "fill" for filtering purposes. */
+      ev: eventOf(ev.type), sev: severityOf(ev.type),
     });
     if (this.nlog.length > NLOG_MAX) this.nlog.length = NLOG_MAX;
     try { U.lsSet(K_NLOG, this.nlog); } catch (e) {}
@@ -384,7 +394,14 @@ const TradeAlerts = {
   _fire(type, info, opts) {
     /* info can never clobber the reserved `type`/`at` keys */
     const ev = Object.assign({}, info, { type, at: Date.now() });
-    if (type === 'fill') {
+    if (type === 'margincall') {
+      /* ROUND322: a stop-out is announced with the numbers that matter — the
+         level it happened at and the threshold — because "margin call" alone does
+         not tell the user how close to the edge the account was. */
+      ev.msg = 'MARGIN CALL — ' + ev.symbol + ' #' + ev.ticket + ' closed at ' +
+        (ev.level != null ? Number(ev.level).toFixed(1) + '%' : 'the stop-out level') +
+        ' margin level (threshold ' + (ev.stopOutPct != null ? ev.stopOutPct : '?') + '%)';
+    } else if (type === 'fill') {
       ev.msg = 'Your pending order was activated by the market — ' + ev.symbol + ' ' +
         (OT_NAME[info.ordType] || '') + ' ' + info.vol + (info.price ? ' @ ' + info.price : '') + ' (#' + info.ticket + ')';
     } else if (type === 'sl' || type === 'tp') {

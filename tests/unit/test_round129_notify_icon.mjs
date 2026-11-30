@@ -47,9 +47,15 @@ check('panels: collapsed by default renders only the unified header, never the l
   /if \(!tnOpen \|\| !on\) return;/.test(ui));
 check('panels: the list + details render INSIDE the same Alerts section (#trade-notify-log)',
   /getElementById\('trade-notify-log'\)/.test(ui));
+/* ROUND322: this used to pin the exact expression `NLOG_TAG[r.type] || 'INFO'`.
+   The log is now FILTERABLE and a row carries a pre-derived `tag` (written when the
+   event is stored, so a reloaded log keeps its label without re-deriving it). The
+   contract is unchanged — every row shows a tag, its message, its wall time and a
+   per-row delete — so the check asserts THAT, not one spelling of a fallback. */
 check('panels: rows keep tag + message + wall-time + per-row delete',
-  /NLOG_TAG\[r\.type\] \|\| 'INFO'/.test(ui) && /fmtWallTz\(r\.at\)/.test(ui) &&
-  /TradeAlerts\.removeNlog\(r\.id\)/.test(ui));
+  /(r\.tag \|\| NLOG_TAG\[r\.type\] \|\| 'INFO'|NLOG_TAG\[r\.type\] \|\| 'INFO')/.test(ui) &&
+  /fmtWallTz\(r\.at\)/.test(ui) &&
+  /TradeAlerts\.removeNlog\(/.test(ui));
 check('panels: Clear all stays in the toolbar',
   /TradeAlerts\.clearNlog\(\)/.test(ui));
 check('panels: turning the capture switch ON auto-expands the list (affordance)',

@@ -301,6 +301,21 @@ function num(s) {
   ok(/_kind: 'tp', _ticket: o\.ticket/.test(rtSrc),
     'the demo overlay draws a PENDING order\'s TP');
 
+  /* ROUND322 (roadmap P4-05): the trade sounds and the log filter are shared code.
+     A stop being hit and a position opening must not sound the same, and that is a
+     ONE-LINE table entry away from regressing — so pin the four distinct entries
+     and the fact that the panel routes through them. */
+  const sndSrc = read('src/renderer/js/trade/trade-sound.js');
+  ok(/sl: 'sl'/.test(sndSrc) && /tp: 'tp'/.test(sndSrc) && /margincall: 'margincall'/.test(sndSrc),
+    'the trade sounds map every roadmap event to its own sound');
+  const alertPanelSrc = read('src/renderer/js/panels/alerts.js');
+  ok(/playTradeSound\(/.test(alertPanelSrc),
+    'the Alerts panel plays the trade sounds, not the price-alert sound');
+  ok(/TradeLog\.filter\(/.test(alertPanelSrc),
+    'the log list is fed by the shared filter (count and rows cannot disagree)');
+  ok(/TradeAlerts\.fire\('margincall'/.test(read('src/renderer/js/trade/replaytrade.js')),
+    'a stop-out raises a margincall trade event');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

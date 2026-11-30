@@ -121,9 +121,13 @@ check('panels: capture config keys unchanged (notifyLog / enabled / onFill / onS
 check('panels: cfg.sound / cfg.loop wiring unchanged',
   /Alerts\.cfg\.sound = sel\.value; saveCfg\(\); Alerts\.previewSound\(\);/.test(ui) &&
   /Alerts\.cfg\.loop = b\.dataset\.v === 'inf' \? 'inf' : parseInt\(b\.dataset\.v, 10\) \|\| 1;/.test(ui));
+/* ROUND322: the row contract is "tag + message + wall time + per-row delete +
+   Clear all" — asserted as that behaviour, not as one exact fallback expression
+   (the row now prefers its stored `tag`, so a reloaded log keeps the label). */
 check('panels: the notification rows keep tag + message + wall time + per-row delete + Clear all',
-  /NLOG_TAG\[r\.type\] \|\| 'INFO'/.test(ui) && /fmtWallTz\(r\.at\)/.test(ui) &&
-  /TradeAlerts\.removeNlog\(r\.id\)/.test(ui) && /TradeAlerts\.clearNlog\(\)/.test(ui));
+  /(r\.tag \|\| NLOG_TAG\[r\.type\] \|\| 'INFO'|NLOG_TAG\[r\.type\] \|\| 'INFO')/.test(ui) &&
+  /fmtWallTz\(r\.at\)/.test(ui) &&
+  /TradeAlerts\.removeNlog\(/.test(ui) && /TradeAlerts\.clearNlog\(\)/.test(ui));
 check('css: the round-129 css contracts still resolve',
   /\.tn-bell \{/.test(tradeCss) && /\.tn-badge \{/.test(tradeCss) &&
   /\.tn-badge\.tn-zero \{ display: none; \}/.test(tradeCss) && /\.tn-hint \{/.test(tradeCss));

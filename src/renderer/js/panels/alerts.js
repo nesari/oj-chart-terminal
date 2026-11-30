@@ -22,6 +22,7 @@ import { PineUI } from '../chart/pine-ui.js'; /* ROUND279: Pine -> Alerts bridge
 import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
 import * as Conds from './alert-conditions.js'; /* ROUND315: 13 TV conditions */
 import * as Delivery from './alert-delivery.js'; /* ROUND316: webhook/telegram/desktop */
+import { SOUNDS as TRADE_SOUNDS, TradeLog, eventOf } from '../trade/trade-sound.js'; /* ROUND322 */
 
 let audioCtx = null;
 
@@ -146,6 +147,39 @@ let audioCtx = null;
     syncStopBtn();
   };
   Alerts.playing = function () { return Alerts._sndTimers.length > 0; };
+
+  /* ROUND322 (roadmap P4-05): the four TRADE sounds, distinct from the price-alert
+     set. `playOnce` shares the AudioContext so two sounds can never fight over a
+     second context (browsers cap them).
+     A margin call repeats: it is the one event where a single beep is not enough,
+     and it stops after ~20 s so a forgotten terminal cannot buzz all night. */
+  function playTradeSound(kind) {
+    if (Alerts.cfg.enabled === false) return;   /* the master mute governs both sets */
+    Alerts.stopSound();
+    const fire = () => {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.resume) audioCtx.resume().catch(() => {});
+        const gen = TRADE_SOUNDS[kind];
+        if (!gen) return;
+        gen(audioCtx, audioCtx.currentTime + 0.02);
+      } catch (e) {}
+    };
+    fire();
+    if (kind !== 'margincall') return;
+    const gap = 700, times = 20;   /* ~14 s of alarm */
+    for (let i = 1; i < times; i++) {
+      const id = setTimeout(() => {
+        const k = Alerts._sndTimers.indexOf(id);
+        if (k >= 0) Alerts._sndTimers.splice(k, 1);
+        fire();
+        syncStopBtn();
+      }, i * gap);
+      Alerts._sndTimers.push(id);
+    }
+    syncStopBtn();
+  }
+  Alerts.playTradeSound = playTradeSound;   /* introspection + the E2E */
 
   function playSound() {
     Alerts.stopSound(); /* a new event replaces any running chain */
@@ -858,7 +892,16 @@ let audioCtx = null;
   TradeAlerts.onFire.push((ev) => {
     UI.toast('Trade alert: ' + ev.msg, ev.type === 'sl' ? 'warn' : 'ok');
     try { window.electronAPI && window.electronAPI.notify('Trade Alert', ev.msg); } catch (e) {}
-    playSound();
+    /* ROUND322 (roadmap P4-05): four DISTINCT trade sounds. Before this every
+       trade event — a fill, a stop hit, a take profit — played whatever the
+       price-alert sound happened to be, so the one distinction a trader needs to
+       hear from another room did not exist. The margin call is the loudest and is
+       the only one that keeps repeating until it is acknowledged. */
+    try {
+      const kind = eventOf(ev.type);
+      if (kind !== 'other' && TRADE_SOUNDS[kind]) playTradeSound(kind);
+      else playSound();
+    } catch (e) { try { playSound(); } catch (e2) {} }
   });
 
   /* ============ ROUND128+129+130: Trade notifications (the bell card) ======
@@ -879,7 +922,19 @@ let audioCtx = null;
   const NLOG_TAG = {
     open: 'OPEN', place: 'ORDER', fill: 'FILL', slmod: 'SL', tpmod: 'TP',
     partial: 'PARTIAL', close: 'CLOSE', sl: 'SL HIT', tp: 'TP HIT',
+    margincall: 'MARGIN',
   };
+  /* ROUND322 (roadmap P4-05): the log is FILTERABLE. A flat stream of every event
+     answers "what happened", never "show me my stop hits" — and once there is real
+     history the second question is the one people ask. The filter is persisted so
+     reopening the panel does not silently change what the user was looking at. */
+  const FKEY = 'mt5_tn_filter';
+  const tnFilter = Object.assign(
+    { types: [], q: '', since: 0 },
+    (function () { try { return U.lsGet(FKEY, {}) || {}; } catch (e) { return {}; } })(),
+  );
+  function saveFilter() { try { U.lsSet(FKEY, tnFilter); } catch (e) {} }
+  Alerts.tnFilter = tnFilter;   /* introspection + the E2E */
   let tnOpen = U.lsGet('mt5_tn_open', false) === true;
   function setTnOpen(v) { tnOpen = !!v; try { U.lsSet('mt5_tn_open', tnOpen); } catch (e) {} }
   function renderNotifyLog() {
@@ -914,8 +969,18 @@ let audioCtx = null;
         : `
         <div class="al-collapse"><div class="al-collapse-in">
         <div class="al-body">
-          <div class="tn-toolbar"><span class="tn-count">${n} event(s)${n ? ' · daily auto-purge' : ''}</span>
+          <div class="tn-toolbar"><span class="tn-count" id="tn-count"></span>
             <button class="mini-btn" id="tn-clear">Clear all</button></div>
+          <div class="tn-filters">
+            <input type="text" id="tn-q" class="tn-q" placeholder="Search events…" spellcheck="false">
+            <select id="tn-range" class="tn-range" title="Time range">
+              <option value="0">All time</option>
+              <option value="1">Last hour</option>
+              <option value="8">Last 8 hours</option>
+              <option value="24">Last 24 hours</option>
+            </select>
+          </div>
+          <div id="tn-chips" class="tn-chips"></div>
           <div id="tn-list" class="tn-list"></div>
           <div class="ta-dim tn-hint">Auto-cleanup: events older than 24 h are purged automatically once a day${nextTxt}.</div>
         </div></div></div>`}
@@ -939,21 +1004,92 @@ let audioCtx = null;
     if (!tnOpen || !on) return;
     box.querySelector('#tn-clear').addEventListener('click', () => TradeAlerts.clearNlog());
     const list = box.querySelector('#tn-list');
+
+    /* ---- ROUND322: the filter row. Every control re-renders from tnFilter, so the
+       chips, the count and the list can never disagree. ---- */
+    const qEl = box.querySelector('#tn-q');
+    const rEl = box.querySelector('#tn-range');
+    qEl.value = tnFilter.q || '';
+    const hours = Number(tnFilter.since) > 0 ? Math.max(1, Math.round((Date.now() - Number(tnFilter.since)) / 3600000)) : 0;
+    rEl.value = String([0, 1, 8, 24].includes(hours) ? hours : 0);
+    qEl.addEventListener('input', () => {
+      tnFilter.q = qEl.value;
+      saveFilter();
+      renderNotifyLog();   /* the list redraws; the input keeps focus by being rebuilt below */
+    });
+    rEl.addEventListener('change', () => {
+      const h = Number(rEl.value) || 0;
+      tnFilter.since = h > 0 ? Date.now() - h * 3600000 : 0;
+      saveFilter();
+      renderNotifyLog();
+    });
+
+    const chips = box.querySelector('#tn-chips');
+    const present = TradeLog.typesIn(TradeAlerts.nlog);
+    for (const t of present) {
+      const on2 = !tnFilter.types.length || tnFilter.types.includes(t);
+      const chip = U.el('button', 'tn-chip' + (on2 ? ' on' : ''), chips);
+      chip.type = 'button';
+      chip.textContent = NLOG_TAG[t] || t.toUpperCase();
+      chip.dataset.type = t;
+      chip.addEventListener('click', () => {
+        /* ROUND322 BUGFIX — the first click must NARROW, not exclude.
+           The naive toggle started from "all types" and removed the clicked one,
+           so clicking "SL HIT" showed everything EXCEPT stop hits. That is the
+           opposite of what the chip means, and it is invisible until the count
+           disagrees with what the user expected to see.
+             no filter active      -> show ONLY this type
+             filter active         -> toggle it in/out
+             empty or all-selected  -> back to "all" (never a dead end) */
+        if (!tnFilter.types.length) {
+          tnFilter.types = [t];
+        } else {
+          const cur = tnFilter.types.slice();
+          const i = cur.indexOf(t);
+          if (i >= 0) cur.splice(i, 1); else cur.push(t);
+          tnFilter.types = (cur.length === 0 || cur.length >= present.length) ? [] : cur;
+        }
+        saveFilter();
+        renderNotifyLog();
+      });
+    }
+
+    /* ONE call feeds the count and the list — the only way they cannot disagree */
+    const rows = TradeLog.filter(TradeAlerts.nlog, tnFilter);
+    const count = box.querySelector('#tn-count');
+    if (count) {
+      count.textContent = rows.length === TradeAlerts.nlog.length
+        ? `${rows.length} event(s)${rows.length ? ' · daily auto-purge' : ''}`
+        : `${rows.length} of ${TradeAlerts.nlog.length} event(s)`;
+    }
     if (!TradeAlerts.nlog.length) {
       list.innerHTML = '<div class="ta-dim">No events yet — open, modify or close a trade and it will be listed here with its time.</div>';
       return;
     }
-    for (const r of TradeAlerts.nlog.slice(0, 80)) {
-      const row = U.el('div', 'tn-row', list);
+    if (!rows.length) {
+      const none = U.el('div', 'ta-dim tn-nomatch', list);
+      none.textContent = 'No event matches this filter.';
+      const reset = U.el('button', 'mini-btn', none);
+      reset.textContent = 'Reset filter';
+      reset.addEventListener('click', () => {
+        tnFilter.types = []; tnFilter.q = ''; tnFilter.since = 0;
+        saveFilter(); renderNotifyLog();
+      });
+      return;
+    }
+    for (const r of rows.slice(0, 80)) {
+      const row = U.el('div', 'tn-row tn-sev-' + r.sev, list);
       const tag = U.el('span', 'tn-tag tn-' + (r.type || 'info'), row);
-      tag.textContent = NLOG_TAG[r.type] || 'INFO';
+      tag.textContent = r.tag || NLOG_TAG[r.type] || 'INFO';
       const mid = U.el('div', 'tn-main', row);
       U.el('div', 'tn-msg', mid).textContent = r.msg || '';
       U.el('div', 'tn-time', mid).textContent = fmtWallTz(r.at);
       const del = U.el('button', 'mini-btn tn-del', row);
       del.innerHTML = icon('trash');
       del.title = 'Delete this notification';
-      del.addEventListener('click', () => TradeAlerts.removeNlog(r.id));
+      /* the REAL row, not the decorated copy: removeNlog matches on id */
+      const orig = TradeAlerts.nlog.find((x) => x.id === r.id);
+      del.addEventListener('click', () => TradeAlerts.removeNlog((orig || r).id));
     }
     if (prevScroll > 0) list.scrollTop = prevScroll;
   }

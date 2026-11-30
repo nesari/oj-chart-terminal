@@ -152,6 +152,7 @@ const PANEL_SUITES = [
   'e2e_round319_ladder.py',             /* P4-01 */
   'e2e_round320_trailing.py',           /* P4-02/03 */
   'e2e_round321_oco.py',                /* P4-04 */
+  'e2e_round322_trade_sound.py',        /* P4-05 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];

@@ -54,6 +54,7 @@ import { TradeModify } from './modify.js';
 import { Ladder } from './ladder.js'; /* ROUND319: order ladder */
 import { Oco } from './oco.js'; /* ROUND321: OCO / bracket orders */
 import { OcoView } from './oco-view.js';
+import { TradeAlerts } from './alerts.js'; /* ROUND322: raise the margin-call event */
 import {
   mround, clampVol, demoProfit, demoMargin, baseUsdRate,
   pendingTriggered, barStopsHit, priceStopsHit, stopsCheck,
@@ -434,6 +435,17 @@ function checkStopOut() {
     if (!worst) break;
     closePos(worst.pos, worst.pos.volume, 'stop-out');
     notify('STOP OUT — position #' + worst.pos.ticket + ' closed at ' + D.cfg.stopOutPct + '% margin level', 'warn');
+    /* ROUND322 (roadmap P4-05): a STOP OUT is a distinct event, not just a toast
+       that scrolls away. Nothing in the app raised it as a trade event, so there
+       was no margin-call sound and nothing in the trade log to filter on — the
+       single most expensive thing that can happen to the account left no trace
+       beyond a transient toast. */
+    try {
+      TradeAlerts.fire('margincall', {
+        symbol: worst.pos.symbol, ticket: worst.pos.ticket,
+        vol: worst.pos.volume, level: a.level, stopOutPct: D.cfg.stopOutPct,
+      });
+    } catch (e) { Log.debug('trade', 'margin-call event failed', e) }
   }
 }
 
