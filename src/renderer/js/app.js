@@ -49,6 +49,7 @@ import * as TrailingApi from './trade/trailing.js'; /* ROUND320 */
 import { TrailUI } from './trade/trail-ui.js';
 import { Oco } from './trade/oco.js'; /* ROUND321 */
 import { OcoView } from './trade/oco-view.js';
+import { HistoryCsv } from './trade/history-csv.js'; /* ROUND323 */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -484,6 +485,8 @@ function boot() {
       /* ROUND321: OCO / bracket orders, for the E2E and the context menus. */
       ocoApi: Oco,
       OcoView,
+      /* ROUND323: history CSV export, for the E2E and the History tab. */
+      HistoryCsv,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

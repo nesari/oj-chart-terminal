@@ -316,6 +316,18 @@ function num(s) {
   ok(/TradeAlerts\.fire\('margincall'/.test(read('src/renderer/js/trade/replaytrade.js')),
     'a stop-out raises a margincall trade event');
 
+  /* ROUND323 (roadmap P4-05 is done; P4-06 is the CSV): a DEAL is not a TRADE.
+     MT5 books two deals per closed position, so the export MUST pair them or the
+     user gets two half-rows per trade in Excel. Pin the pairing existing, and that
+     the dock routes through it (a second CSV builder would drift). */
+  const csvSrc = read('src/renderer/js/trade/history-csv.js');
+  ok(/entry\) === ENTRY_IN/.test(csvSrc) && /ENTRY_OUT/.test(csvSrc),
+    'the history CSV pairs IN deals with OUT deals');
+  ok(/\\uFEFF/.test(csvSrc), 'the CSV carries a UTF-8 BOM (Excel on Windows)');
+  const dockSrc2 = read('src/renderer/js/trade/dock.js');
+  ok(/HistoryCsv\.pairs\(/.test(dockSrc2) && /HistoryCsv\.download\(/.test(dockSrc2),
+    'the History tab exports through the shared history CSV module');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

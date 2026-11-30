@@ -49,6 +49,7 @@ import { TZ } from '../../../core/timezone.js';
 import { stopsCheck } from '../../../core/demo-math.js';
 import { TrailUI } from './trail-ui.js'; /* ROUND320: trailing / break-even / close-by */
 import { OcoView } from './oco-view.js'; /* ROUND321: OCO / bracket orders */
+import { HistoryCsv } from './history-csv.js'; /* ROUND323: history CSV export */
 
 const K = { vis: 'mt5_tr_dock', h: 'mt5_tr_dock_h', tab: 'mt5_tr_dock_tab', range: 'mt5_tr_hist_range',
   sortP: 'mt5_tr_sort_pos', sortH: 'mt5_tr_sort_hist', sortO: 'mt5_tr_sort_ord',
@@ -1466,6 +1467,12 @@ const TradeDock = {
     }];
   },
 
+  /* ROUND323: the rows the CSV button would write, for the toast count and the
+     test seam. One source (HistoryCsv.pairs) so the file and the count agree. */
+  _csvRows() {
+    return HistoryCsv.pairs(this._deals || [], null);
+  },
+
   _renderHistory() {
     const host = this.els.hist;
     host.innerHTML = '';
@@ -1488,6 +1495,28 @@ const TradeDock = {
     rf.textContent = '↻';
     rf.title = 'Reload closed trades from the broker';
     rf.addEventListener('click', () => { this._deals = null; this._renderHistory(); });
+    /* ROUND323 (roadmap P4-06): export the CLOSED trades of this range as MT5-
+       shaped CSV. Deliberately a second button, not a replacement for the grid:
+       the roadmap asks for it next to the existing view, and a button that both
+       shows and saves is a button nobody trusts. Disabled (not hidden) while the
+       cache is still loading, so the user sees it exists instead of hunting. */
+    const ex = U.el('button', 'td-chip td-hist-export', chips);
+    ex.textContent = 'CSV';
+    ex.id = 'td-hist-csv';
+    ex.title = 'Export the closed trades of this range as CSV (Excel-ready)';
+    ex.addEventListener('click', () => {
+      try {
+        const rows = this._csvRows();
+        if (!rows.length) { UI.toast('No closed trades in this range to export', ''); return; }
+        const built = HistoryCsv.build(this._deals || [], null);
+        const name = HistoryCsv.download(built.text, built.name);
+        UI.toast(`Exported ${built.rows.length} trade(s) — ${name}`, 'ok');
+      } catch (err) {
+        Log.warn('trade', 'history CSV export failed', err);
+        UI.toast('Export failed: ' + ((err && err.message) || err), '');
+      }
+    });
+    if (!this._deals) { ex.disabled = true; ex.title = 'Loading history…'; }
     /* ROUND120: the cache is per-ACCOUNT (demo vs live) — a stale cache of
        the other account can never be rendered (the mode-change listener in
        init() also drops it, this is the boot/refresh-path guard). */
