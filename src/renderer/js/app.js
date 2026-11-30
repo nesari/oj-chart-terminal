@@ -47,6 +47,8 @@ import * as AlertDelivery from './panels/alert-delivery.js';
 import { Ladder } from './trade/ladder.js'; /* ROUND319: order ladder */
 import * as TrailingApi from './trade/trailing.js'; /* ROUND320 */
 import { TrailUI } from './trade/trail-ui.js';
+import { Oco } from './trade/oco.js'; /* ROUND321 */
+import { OcoView } from './trade/oco-view.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -479,6 +481,9 @@ function boot() {
       alertDelivery: AlertDelivery,
       /* ROUND319: the order ladder, so the E2E can drive it. */
       Ladder,
+      /* ROUND321: OCO / bracket orders, for the E2E and the context menus. */
+      ocoApi: Oco,
+      OcoView,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

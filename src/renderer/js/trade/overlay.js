@@ -88,6 +88,8 @@ import { Trade, OT_NAME } from './state.js';
 import { TradeRoute } from './route.js';
 import { TradeModify } from './modify.js';
 import { clampStopPrice } from '../../../core/demo-math.js';
+import { Oco } from './oco.js';
+import { OcoView } from './oco-view.js';
 
 const HIT_PX = 9;          // drag/hover hit radius around a line
 const DRAG_ARM_PX = 6;     /* ROUND127: pointer travel required to ARM a drag —
@@ -780,6 +782,14 @@ const TradeOverlay = {
           run: () => Trade.modifyOrder(ord.ticket, ord.price, ord.sl || 0, 0)
             .then(() => UI.toast('TP removed', 'ok')).catch(fail('TP')),
         });
+      }
+      /* ROUND321 (roadmap P4-04): OCO — same entries as the demo overlay, so the
+         feature does not exist on one account and not the other. */
+      const ocoGroup = (() => { try { return Oco.groupOf(null, ord.ticket); } catch (e) { return null; } })();
+      if (ocoGroup) {
+        items.push({ label: 'Release OCO link', run: () => OcoView.release(ord.ticket) });
+      } else {
+        items.push({ label: 'Link OCO with another order…', run: () => OcoView.openLink(ord.ticket) });
       }
     }
     const menu = U.el('div', 'trade-ctx', document.body);

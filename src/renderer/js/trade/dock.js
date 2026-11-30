@@ -48,6 +48,7 @@ import { GoToDate } from '../panels/gotodate.js';
 import { TZ } from '../../../core/timezone.js';
 import { stopsCheck } from '../../../core/demo-math.js';
 import { TrailUI } from './trail-ui.js'; /* ROUND320: trailing / break-even / close-by */
+import { OcoView } from './oco-view.js'; /* ROUND321: OCO / bracket orders */
 
 const K = { vis: 'mt5_tr_dock', h: 'mt5_tr_dock_h', tab: 'mt5_tr_dock_tab', range: 'mt5_tr_hist_range',
   sortP: 'mt5_tr_sort_pos', sortH: 'mt5_tr_sort_hist', sortO: 'mt5_tr_sort_ord',
@@ -236,6 +237,15 @@ const TradeDock = {
       });
       TrailUI.init();
     } catch (e) { Log.debug('trade', 'trailing UI failed to start', e) }
+    /* ROUND321 (roadmap P4-04): OCO. The sweep runs on the SAME 600ms tick the
+       live grid already has, so a bracket resolves whether the fill came in as an
+       event or was already true when the app started (a restart mid-bracket is the
+       case an event-only OCO silently misses). */
+    try {
+      OcoView.wire(this);
+      this._ocoTick = setInterval(() => { try { OcoView.sweep(); } catch (e) {} }, 600);
+      setTimeout(() => { try { OcoView.sweep(); } catch (e) {} }, 1200);
+    } catch (e) { Log.debug('trade', 'OCO failed to start', e) }
     const vis = U.lsGet(K.vis, 'open');
     this._installBottomToggle();
     if (vis !== 'hidden') this.show(true); else this._syncToggle();
@@ -1108,6 +1118,18 @@ const TradeDock = {
           case 'comment': cell.textContent = t.comment || ''; cell.classList.add('td-dim'); break;
           case 'manage': {
             cell.classList.add('td-manage');
+            /* ROUND321 (roadmap P4-04): the OCO link lives in its own cell so the
+               table stays a table — a chip, not a sentence. Clicking it shows the
+               partner; right after a sweep the chip is gone, which is the proof
+               the link was acted on. */
+            const partner = (() => { try { return OcoView.partnerOf(t.ticket); } catch (e) { return 0; } })();
+            if (partner) {
+              const chip = U.el('button', 'td-oco', cell);
+              chip.type = 'button';
+              chip.textContent = 'OCO';
+              chip.title = 'One-cancels-the-other with #' + partner + ' — click to release the link';
+              chip.addEventListener('click', (ev) => { ev.stopPropagation(); OcoView.release(t.ticket); });
+            }
             const editB = U.el('button', 'td-mini', cell);
             editB.textContent = 'Edit';
             editB.title = 'Modify price / SL / TP';

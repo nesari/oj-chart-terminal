@@ -278,6 +278,29 @@ function num(s) {
     'the trailing rows are container-scoped');
   ok(/#closeby-list \.cb-row/.test(tradeCss), 'the close-by rows are container-scoped');
 
+  /* ROUND321 (roadmap P4-04): the OCO rules must stay in ONE place.
+
+     `Oco.candidates` decides what the picker offers and `Oco.link` decides what is
+     accepted. If the view grew its own copy of those rules they would drift, and
+     the drift would look like a picker offering a row that the link then refuses —
+     a bug the user reads as "the app is broken". This pins the single copy. */
+  const ocoSrc = read('src/renderer/js/trade/oco.js');
+  const ocoViewSrc = read('src/renderer/js/trade/oco-view.js');
+  ok(/candidates\(orders, ticket, state\)/.test(ocoSrc),
+    'the candidate rules live in the engine');
+  ok(!/same direction|different symbol|already linked/.test(ocoViewSrc),
+    'the view does NOT re-implement the eligibility reasons', 'duplicated rules in oco-view.js');
+  /* and the sweep must be driven from the app's own tick, not from a click */
+  const dockSrc = read('src/renderer/js/trade/dock.js');
+  ok(/OcoView\.sweep\(\)/.test(dockSrc),
+    'the OCO sweep runs on the dock tick (an event-only OCO misses a restart)');
+  /* the demo overlay drew NO pending SL/TP before P4-04 — pin that it does now */
+  const rtSrc = read('src/renderer/js/trade/replaytrade.js');
+  ok(/_kind: 'sl', _ticket: o\.ticket/.test(rtSrc),
+    'the demo overlay draws a PENDING order\'s SL');
+  ok(/_kind: 'tp', _ticket: o\.ticket/.test(rtSrc),
+    'the demo overlay draws a PENDING order\'s TP');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

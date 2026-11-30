@@ -52,6 +52,8 @@ import { Trade, OT, OT_NAME } from './state.js';
 import { TradeRoute } from './route.js';
 import { TradeModify } from './modify.js';
 import { Ladder } from './ladder.js'; /* ROUND319: order ladder */
+import { Oco } from './oco.js'; /* ROUND321: OCO / bracket orders */
+import { OcoView } from './oco-view.js';
 import {
   mround, clampVol, demoProfit, demoMargin, baseUsdRate,
   pendingTriggered, barStopsHit, priceStopsHit, stopsCheck,
@@ -796,11 +798,26 @@ const ReplayTrade = {
       });
     }
     for (const o of orders) {
+      /* ROUND321 (roadmap P4-04): a pending order's SL/TP are drawn in DEMO too.
+         The live overlay always drew them; this one drew only the order price, so
+         in demo a bracket's stops were invisible on the chart and impossible to
+         drag — the gap that made "drag TP/SL for pending orders" a roadmap item. */
+      const oco = (() => {
+        try { return Oco.groupOf(null, o.ticket); } catch (e) { return null; }
+      })();
       mk(o.price, {
         color: C.order, lineStyle: L.Dotted,
         axisLabelColor: C.order, axisLabelTextColor: '#fff',
-        title: (OT_NAME[o.type] || '') + ' ' + o.volume,
+        title: (OT_NAME[o.type] || '') + ' ' + o.volume + (oco ? '  OCO' : ''),
         _kind: 'order', _ticket: o.ticket, _ref: o, _ser: pane.series,
+      });
+      if (Number(o.sl) > 0) mk(Number(o.sl), {
+        color: C.sl, title: '', axisLabelColor: C.sl, axisLabelTextColor: '#fff',
+        _kind: 'sl', _ticket: o.ticket, _ref: o, _ser: pane.series,
+      });
+      if (Number(o.tp) > 0) mk(Number(o.tp), {
+        color: C.tp, title: '', axisLabelColor: C.tp, axisLabelTextColor: '#fff',
+        _kind: 'tp', _ticket: o.ticket, _ref: o, _ser: pane.series,
       });
     }
     this._ensureDragHandlers(pane, st);
@@ -1046,6 +1063,21 @@ const ReplayTrade = {
           .then(() => UI.toast('Cancel sent — #' + ord.ticket, 'ok'))
           .catch(fail('Cancel')),
       });
+      /* ROUND321 (roadmap P4-04): OCO. The menu is where a bracket is built —
+         right-click one leg, link the other. `OcoView` owns the dialog so the
+         menu does not grow a second copy of the order list. */
+      const ocoGroup = (() => { try { return Oco.groupOf(null, ord.ticket); } catch (e) { return null; } })();
+      if (ocoGroup) {
+        items.push({
+          label: 'Release OCO link',
+          run: () => OcoView.release(ord.ticket),
+        });
+      } else {
+        items.push({
+          label: 'Link OCO with another order…',
+          run: () => OcoView.openLink(ord.ticket),
+        });
+      }
     }
     const menu = U.el('div', 'trade-ctx', document.body);
     for (const it of items) {
@@ -1275,11 +1307,25 @@ const ReplayTrade = {
     const px = Number(price.toFixed(dg));
     if (d.kind === 'sl' || d.kind === 'tp') {
       const pos = D.positions.find((p) => p.ticket === d.ticket);
-      if (!pos) { this.sync(); return; }
-      const sl = d.kind === 'sl' ? px : (pos.sl || 0);
-      const tp = d.kind === 'tp' ? px : (pos.tp || 0);
-      const r = modifySLTP(pos.ticket, sl, tp);
-      if (r.ok) UI.toast('DEMO ' + (d.kind === 'sl' ? 'SL' : 'TP') + ' moved to ' + px.toFixed(dg), 'ok');
+      if (pos) {
+        const sl = d.kind === 'sl' ? px : (pos.sl || 0);
+        const tp = d.kind === 'tp' ? px : (pos.tp || 0);
+        const r = modifySLTP(pos.ticket, sl, tp);
+        if (r.ok) UI.toast('DEMO ' + (d.kind === 'sl' ? 'SL' : 'TP') + ' moved to ' + px.toFixed(dg), 'ok');
+        else { UI.toast('DEMO ' + d.kind.toUpperCase() + ' rejected: ' + r.error, ''); this.sync(); }
+        return;
+      }
+      /* ROUND321 (roadmap P4-04): the dragged line belonged to a PENDING order.
+         Until now the demo overlay drew no SL/TP lines for pendings at all, so this
+         branch could never be reached; with them drawn it must modify the ORDER,
+         not silently sync and drop the drag on the floor. */
+      const ord = D.orders.find((o) => o.ticket === d.ticket);
+      if (!ord) { this.sync(); return; }
+      const sl = d.kind === 'sl' ? px : (ord.sl || 0);
+      const tp = d.kind === 'tp' ? px : (ord.tp || 0);
+      const r = modifyOrder(ord.ticket, ord.price, sl, tp);
+      if (r.ok) UI.toast('DEMO ' + (d.kind === 'sl' ? 'SL' : 'TP') + ' of order #' + ord.ticket +
+        ' moved to ' + px.toFixed(dg), 'ok');
       else { UI.toast('DEMO ' + d.kind.toUpperCase() + ' rejected: ' + r.error, ''); this.sync(); }
     } else if (d.kind === 'order') {
       const ord = D.orders.find((o) => o.ticket === d.ticket);

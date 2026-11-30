@@ -927,3 +927,59 @@ body.theme-light .tt-modechip.demo { background: rgba(230, 128, 0, .12); color: 
 .tt-sltp-row select { width: auto; min-width: 72px; max-width: 96px; flex: 0 0 auto; }
 .tt-sltp-row input { min-width: 0; }
 .tt-switch { flex: 0 0 auto; }
+
+/* ---------- OCO: link dialog + Orders-grid chip (ROUND321 / P4-04) ----------
+   Scoped with an `oco-` prefix: the ROUND320 lesson was that short generic
+   names (`.ts-row`) collide with an existing panel and break a layout nobody
+   was looking at. Every rule below is unique to this feature. */
+.oco-backdrop {
+  position: fixed; inset: 0; z-index: 900;
+  background: rgba(0, 0, 0, .45);
+  display: flex; align-items: center; justify-content: center;
+}
+.oco-dlg {
+  width: min(430px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 60px));
+  display: flex; flex-direction: column;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .5);
+  overflow: hidden;
+}
+.oco-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  font-size: 13px; font-weight: 600;
+}
+.oco-head > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+.oco-ico { display: inline-flex; width: 16px; height: 16px; color: var(--blue); }
+.oco-ico svg { width: 16px; height: 16px; }
+.oco-x {
+  flex: 0 0 auto; width: 22px; height: 22px; padding: 0;
+  background: transparent; border: 0; border-radius: 4px;
+  color: var(--text-dim); font-size: 17px; line-height: 1; cursor: pointer;
+}
+.oco-x:hover { background: var(--border); color: var(--text); }
+.oco-body { padding: 10px 12px 12px; overflow-y: auto; min-height: 0; }
+.oco-sub { font-size: 11.5px; color: var(--text-dim); padding-bottom: 8px; line-height: 1.45; }
+.oco-none { font-size: 12px; color: var(--text-dim); padding: 8px 0; line-height: 1.5; }
+.oco-row {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 9px; margin-bottom: 4px;
+  background: var(--bg); color: var(--text); text-align: left;
+  border: 1px solid var(--border); border-radius: 5px;
+  font-family: inherit; font-size: 12px; cursor: pointer;
+}
+.oco-row:hover:not(.off) { border-color: var(--blue); }
+.oco-row.off { opacity: .55; cursor: not-allowed; }
+.oco-row-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oco-row-p { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.oco-row-w { flex: 0 0 auto; font-size: 10.5px; color: var(--text-dim); }
+/* the Orders grid: a chip in the Manage cell, never a text column */
+.td-oco {
+  padding: 1px 6px; margin-right: 4px;
+  background: rgba(41, 98, 255, .16); color: #6b93ff;
+  border: 1px solid rgba(41, 98, 255, .45); border-radius: 4px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: .04em;
+  cursor: pointer; line-height: 1.5;
+}
+.td-oco:hover { background: rgba(41, 98, 255, .3); color: #fff; }

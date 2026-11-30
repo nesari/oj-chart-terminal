@@ -267,13 +267,16 @@ def main():
 
             # ---------------- close-by pairing ----------------
             print('  -- two opposite positions pair up for close-by --')
+            # A close-by pair must be a CLEAN hedge: equal volume, same symbol. The
+            # harness cannot inherit state from another suite (the gate runs many),
+            # so open exactly one fresh buy AND one fresh sell and pair on that.
             pair = page.evaluate("""async () => {
               const A = window.__app;
               const R = A.TradeRoute;
-              const ps = R.positions() || [];
-              const p = ps[ps.length - 1];
-              const r = await R.sendOrder({ symbol: p.symbol, orderType: 1, volume: 0.10 });
-              await new Promise((rr) => setTimeout(rr, 700));
+              const sym = A.App.activePane.symbol;
+              const rb = await R.sendOrder({ symbol: sym, orderType: 0, volume: 0.10 });
+              const rs = await R.sendOrder({ symbol: sym, orderType: 1, volume: 0.10 });
+              await new Promise((rr) => setTimeout(rr, 800));
               const T = A.trailingApi;
               const all = R.positions() || [];
               const pairs = T.closeByPairs(all);
@@ -281,7 +284,8 @@ def main():
               const rows = [...document.querySelectorAll('#closeby-list .cb-row')];
               return {
                 n: all.length,
-                sellErr: (r && r.ok === false) ? (r.error || 'rejected') : null,
+                buyOk: !!(rb && rb.ok), sellOk: !!(rs && rs.ok),
+                sellErr: (rs && rs.ok === false) ? (rs.error || 'rejected') : null,
                 pairs: pairs.length,
                 vol: pairs.length ? T.closeByVolume(pairs[0]) : null,
                 uiRows: rows.length,
@@ -290,6 +294,7 @@ def main():
               };
             }""")
             check('both positions exist', pair.get('n', 0) >= 2, pair)
+            check('the opposing position was accepted', pair.get('sellOk') is True, pair)
             check('they form ONE close-by pair', pair.get('pairs') == 1, pair.get('pairs'))
             check('the volume closed is the smaller leg', pair.get('vol') == 0.1, pair.get('vol'))
             check('the UI shows the pair', pair.get('uiRows') == 1, pair.get('uiRows'))
