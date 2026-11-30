@@ -185,6 +185,19 @@ def main():
               const A = window.__app;
               const R = A.TradeRoute;
               const O = A.ocoApi;
+              /* Collect toast TEXT as it appears: the toast auto-removes after
+                 2.6s, so reading the DOM later is a race (it is what made this
+                 suite pass alone and fail inside the 18-suite gate, where the
+                 panels job starts a second after the curated one). A MutationObserver
+                 records every toast the moment it is inserted. */
+              const seen = [];
+              const box = document.getElementById('toasts');
+              const obs = box ? new MutationObserver((muts) => {
+                for (const m of muts) for (const n of m.addedNodes) {
+                  if (n && n.textContent) seen.push(n.textContent);
+                }
+              }) : null;
+              if (obs) obs.observe(box, { childList: true });
               const before = R.orders().map((o) => o.ticket);
               /* delete one leg through the ORDER PATH — exactly how a fill removes
                  it from the book. The OCO must not be told; the app's own 600ms
@@ -192,9 +205,8 @@ def main():
               await R.cancel(before[0]);
               await new Promise((r) => setTimeout(r, 2500));   // several sweep passes
               const after = R.orders().map((o) => o.ticket);
-              const toasts = [...document.querySelectorAll('.toast, .ui-toast')]
-                .map((n) => n.textContent || '');
-              return { before, after, toasts, groups: O.load().groups.length };
+              if (obs) obs.disconnect();
+              return { before, after, toasts: seen, groups: O.load().groups.length };
             }""")
             check('one leg was removed', len(swept.get('before') or []) - len(swept.get('after') or []) >= 1,
                   swept.get('before'))
