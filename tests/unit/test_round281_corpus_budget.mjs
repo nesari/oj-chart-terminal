@@ -159,15 +159,26 @@ for (const f of files) {
      `measure()` calls above (no extra passes). Doubling the bar count must
      not more than triple the time (linear ≈ 2×, quadratic ≈ 4×). Measured as
      a ratio so CPU speed cancels out — this is the only check that can see
-     O(n²) living OUTSIDE the interpreter loop. */
-  const tSmall = results[f].ms;
-  const tBig = big.ms;
-  if (tSmall != null && tBig != null && tSmall > 8) {
-    const tr = tBig / tSmall;
-    ok(tr <= 3.0, f + ' stays linear in wall time (ratio <= 3.0)',
-      tr.toFixed(2) + '× (' + Math.round(tSmall) + '→' + Math.round(tBig) + 'ms)');
-  } else {
-    ok(true, f + ' wall-time ratio skipped (run too short to time reliably)');
+     O(n²) living OUTSIDE the interpreter loop.
+
+     ROUND327: the ratio is now measured BEST-OF-N, not from the single pass
+     above. The old version read one `performance.now()` delta per size, so a GC
+     pause or a scheduler preemption on a shared runner landed directly in the
+     ratio — it failed on macOS at 3.11× on the same commit that passed on Windows
+     and Linux, which is noise, not a regression. `measureMs` already existed here
+     and takes the minimum of several passes for exactly this reason; taking the
+     min is the right estimator because a slow pass can only be contamination
+     (interpreter work is deterministic and counted separately above). */
+  {
+    const ts = measureMs(src, smallOf(f), 2);
+    const tb = measureMs(src, smallOf(f) * 2, 2);
+    if (ts != null && tb != null && ts > 8) {
+      const tr = tb / ts;
+      ok(tr <= 3.0, f + ' stays linear in wall time (ratio <= 3.0)',
+        tr.toFixed(2) + '× (' + Math.round(ts) + '→' + Math.round(tb) + 'ms, best of 2)');
+    } else {
+      ok(true, f + ' wall-time ratio skipped (run too short to time reliably)');
+    }
   }
 }
 
