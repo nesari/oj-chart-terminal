@@ -995,7 +995,7 @@ Auto Fib با ≥۵ سطح.
 ### فاز ۴ — معامله
 - [x] P4-01 DOM
 - [x] P4-02 Trailing/BE
-- [ ] P4-03 بستن جزئی/Close-by
+- [x] P4-03 بستن جزئی/Close-by
 - [x] P4-04 OCO
 - [x] P4-05 صدا و لاگ
 - [x] P4-06 CSV
