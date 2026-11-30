@@ -338,6 +338,23 @@ function num(s) {
   ok(/HistoryCsv\.pairs\(/.test(dockSrc2) && /HistoryCsv\.download\(/.test(dockSrc2),
     'the History tab exports through the shared history CSV module');
 
+  /* ROUND326 (roadmap P5-03): the shared report. Two invariants that a plausible
+     refactor would break silently:
+       - the HTML must not grow an external reference (a <link> or a remote img
+         makes the file stop working offline, which only shows up at the recipient);
+       - the picture must be built from the SHARED summary rows, not a subset, or a
+         row added to the panel never reaches the exported image. */
+  const repSrc = read('src/renderer/js/panels/tester-report.js');
+  ok(/function esc\(v\)/.test(repSrc) && /&amp;/.test(repSrc),
+    'the report escapes every dynamic value');
+  ok(/<style>/.test(repSrc), 'the report inlines its CSS');
+  ok(!/<link[^>]*>/i.test(repSrc), 'the report declares no external stylesheet');
+  const repPngSrc = read('src/renderer/js/panels/report-png.js');
+  ok(/perfRows\(r\)/.test(repPngSrc) && !/perfRows\(r\)\.slice/.test(repPngSrc),
+    'the PNG draws the FULL shared row set (no subset)');
+  ok(/perfRows/.test(repSrc) && !/perfSummary\(/.test(repSrc),
+    'the report reuses the row model instead of recomputing the table');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

@@ -12,6 +12,8 @@ import { icon } from '../ui/icons.js';
 import { PineUI } from '../chart/pine-ui.js';
 import { tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupDrawdown, drawdownSeries, tradesAnalysis, perfSummary } from '../../../core/pine/stdlib/strategy.js';
 import { perfRows, perfCsv, perfFileName } from './tester-csv.js'; /* ROUND324: shared summary rows */
+import { Report } from './tester-report.js'; /* ROUND326: the shareable HTML report */
+import { ReportPng } from './report-png.js';  /* ROUND326: the Overview PNG */
 import { GoToDate } from '../panels/gotodate.js';
 import { App } from '../../../core/state.js'; /* ROUND325: the equity hover drives the chart crosshair */
 import { Manager } from '../chart/manager.js';
@@ -170,6 +172,54 @@ function revealTrade(tr) {
     try { Tester.render(sel.pane, sel.instId); } catch (e) {}
   }
   return true;
+}
+
+/* ROUND326 (roadmap P5-03): the shareable report. Two artefacts, each with the
+   save path this app already has (saveDataUrl for an image, saveTextFile for text),
+   falling back to a plain anchor when the Electron bridge is absent (browser dev). */
+function sharePng(rep) {
+  const url = ReportPng.render(rep, { dark: isDarkTheme() });
+  if (!url) { UI.toast('Nothing to capture', 'err'); return null; }
+  const name = ReportPng.fileName(rep.title);
+  if (window.electronAPI && window.electronAPI.saveDataUrl) {
+    window.electronAPI.saveDataUrl(url, name)
+      .then((r) => { if (r && r.ok) UI.toast('Overview PNG saved', 'ok'); })
+      .catch(() => UI.toast('Save failed', 'err'));
+  } else {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    UI.toast('Overview PNG downloaded', 'ok');
+  }
+  return name;
+}
+
+function shareHtml(rep) {
+  /* embed the picture too: the reader gets the numbers, the curve AND the panel as
+     image, in ONE file with no assets to lose */
+  let snapshot = null;
+  try { snapshot = ReportPng.render(rep, { dark: isDarkTheme() }); } catch (e) { snapshot = null; }
+  const html = Report.html(rep, { dark: isDarkTheme(), snapshot });
+  const name = Report.fileName(rep.title);
+  if (window.electronAPI && window.electronAPI.saveTextFile) {
+    window.electronAPI.saveTextFile(html, name)
+      .then((r) => { if (r && r.ok) UI.toast('Report saved', 'ok'); })
+      .catch(() => UI.toast('Save failed', 'err'));
+  } else {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 500);
+    UI.toast('Report downloaded', 'ok');
+  }
+  return name;
+}
+
+function isDarkTheme() {
+  try { return !/light/.test(document.documentElement.getAttribute('data-theme') || 'dark'); } catch (e) { return true; }
 }
 
 function statRow(grid, label, value, cls) {
@@ -1373,5 +1423,23 @@ Tester.setRange = function (fromSec, toSec) {
 Tester.clearRange = function () { rangeSel = null; Tester.refresh(); };
 Tester.getRange = function () { return rangeSel ? { from: rangeSel.from, to: rangeSel.to } : null; };
 Tester.currentSel = function () { return curSel; };
+/* ROUND326 (roadmap P5-03): bound to the dock's buttons; they read the CURRENT
+   report so the shared file always matches what is on screen. */
+Tester.sharePng = function () {
+  const sel = curSel;
+  if (!sel) { return null; }
+  let rep = null;
+  try { rep = PineUI.strategyReport(sel.pane, Number(sel.instId) || sel.instId); } catch (e) { rep = null; }
+  if (!rep) { try { UI.toast('No report to share yet', ''); } catch (e) {} return null; }
+  return sharePng(rep);
+};
+Tester.shareHtml = function () {
+  const sel = curSel;
+  if (!sel) { return null; }
+  let rep = null;
+  try { rep = PineUI.strategyReport(sel.pane, Number(sel.instId) || sel.instId); } catch (e) { rep = null; }
+  if (!rep) { try { UI.toast('No report to share yet', ''); } catch (e) {} return null; }
+  return shareHtml(rep);
+};
 
 export { Tester };

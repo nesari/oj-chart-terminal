@@ -50,6 +50,8 @@ import { TrailUI } from './trade/trail-ui.js';
 import { Oco } from './trade/oco.js'; /* ROUND321 */
 import { OcoView } from './trade/oco-view.js';
 import { HistoryCsv } from './trade/history-csv.js'; /* ROUND323 */
+import { Report } from './panels/tester-report.js'; /* ROUND326 */
+import { ReportPng } from './panels/report-png.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -487,6 +489,10 @@ function boot() {
       OcoView,
       /* ROUND323: history CSV export, for the E2E and the History tab. */
       HistoryCsv,
+      /* ROUND326: the shareable report builders, for the E2E (the buttons live on
+         the tester dock and call Tester.sharePng/shareHtml). */
+      Report,
+      ReportPng,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

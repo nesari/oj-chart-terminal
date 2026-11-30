@@ -219,6 +219,13 @@ StratDock.init = function () {
   };
   const e = StratDock.els;
   if (e.refresh) { e.refresh.innerHTML = icon('sync'); e.refresh.addEventListener('click', () => Tester.refresh()); }
+  /* ROUND326 (roadmap P5-03): the two share buttons. Wired HERE (not in tester.js)
+     because the report object lives in the tester and the buttons live in this dock
+     — one direction of dependency, like the _showDock injection above. */
+  const pngBtn = document.getElementById('sd-share-png');
+  if (pngBtn) pngBtn.addEventListener('click', () => { try { Tester.sharePng(); } catch (err) {} });
+  const htmlBtn = document.getElementById('sd-share-html');
+  if (htmlBtn) htmlBtn.addEventListener('click', () => { try { Tester.shareHtml(); } catch (err) {} });
   if (e.close) {
     e.close.innerHTML = icon('x');
     e.close.addEventListener('click', () => StratDock.close());

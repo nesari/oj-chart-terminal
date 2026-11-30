@@ -966,15 +966,27 @@ ipcMain.handle('save-data-url', async (e, dataUrl, fileName) => {
   }
 });
 
-/* text file save dialog (Save Layout menu: Download chart data… -> CSV) */
+/* text file save dialog (Save Layout menu: Download chart data… -> CSV;
+   ROUND326: also the tester's shareable HTML report). The filter follows the
+   requested FILE NAME: a dialog that offers only "CSV" for "report-x.html" makes
+   the user fight the dialog, and on some platforms writes the wrong extension. */
 ipcMain.handle('save-text-file', async (e, content, fileName) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'invalid content' };
     if (content.length > 50 * 1024 * 1024) return { ok: false, error: 'content too large' }; // ROUND126: parity with logs-export
     const win = BrowserWindow.fromWebContents(e.sender);
+    const ext = String(fileName || '').toLowerCase().split('.').pop();
+    const FILTERS = {
+      csv: { name: 'CSV', extensions: ['csv'] },
+      html: { name: 'HTML report', extensions: ['html', 'htm'] },
+      txt: { name: 'Text', extensions: ['txt'] },
+      md: { name: 'Markdown', extensions: ['md'] },
+      json: { name: 'JSON', extensions: ['json'] },
+    };
+    const filter = FILTERS[ext] || FILTERS.csv;
     const r = await dialog.showSaveDialog(win, {
       defaultPath: fileName || 'chart-data.csv',
-      filters: [{ name: 'CSV', extensions: ['csv'] }],
+      filters: [filter, { name: 'All files', extensions: ['*'] }],
     });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
     fs.writeFileSync(r.filePath, content, 'utf8');
