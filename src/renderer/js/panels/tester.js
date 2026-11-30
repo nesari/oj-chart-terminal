@@ -11,10 +11,31 @@ import { U } from '../core/util.js';
 import { icon } from '../ui/icons.js';
 import { PineUI } from '../chart/pine-ui.js';
 import { tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupDrawdown, tradesAnalysis, perfSummary } from '../../../core/pine/stdlib/strategy.js';
+import { perfRows, perfCsv, perfFileName } from './tester-csv.js'; /* ROUND324: shared summary rows */
 import { GoToDate } from '../panels/gotodate.js';
 import { Log } from '../../../core/logger.js';
 
 const Tester = {};
+
+/* ROUND324: the Performance-summary FORMATTING the panel wants. The row/number
+   selection is shared with the CSV export (tester-csv.js); only the presentation
+   differs, and it must: `12.3K` keeps a narrow column readable, while a CSV has to
+   carry `12345.67` or a spreadsheet cannot sum it. */
+const PANEL_FMT = (() => {
+  const pctS = (v) => (isFinite(v) ? ((v >= 0 ? '+' : '') + (Math.round(v * 100) / 100).toFixed(2) + '%') : '');
+  const M = (x) => (typeof x === 'number' && isFinite(x) ? fmtMoney(x, 'USD') : '—');
+  return {
+    pctS,
+    M,
+    MC: (x) => (!isFinite(x) ? '' : (x >= 0 ? 'tst-pos' : 'tst-neg')),
+    MP: (x, p) => (!isFinite(x) ? '—' : (M(x) + ' ' + pctS(isFinite(p) ? p : 0))),
+    PF: (x) => (x === Infinity ? '∞' : fmtN(x, 3)),
+    N3: (x) => (isFinite(x) ? fmtN(x, 3) : '—'),
+    PC: (side, x) => ((side.n === 0 || !isFinite(x)) ? '—' : ((Math.round(x * 100) / 100).toFixed(2) + '%')),
+    BR: (side, x) => ((side.n === 0 || !isFinite(x)) ? '—' : ((Math.round(x * 100) / 100).toFixed(2))),
+    Q: (x) => (typeof x === 'number' && isFinite(x) ? fmtN(x, 4) : '—'),
+  };
+})();
 
 /* ROUND177: groups-mode toggle state (By signals | By side), kept at module
    level so the toggle re-renders without a full panel refresh. */
@@ -105,78 +126,34 @@ function statRow(grid, label, value, cls) {
    Grid divs + classes only (round-81 CSP); data-pk pins rows for E2E. */
 function renderPerfSum(box, rep) {
   U.clear(box);
-  const cur = rep.currency || 'USD';
-  let S = null;
-  try {
-    S = perfSummary(rep.trades || [], {
-      capital: rep.initialCapital || 0,
-      equity: ((rep.perf && rep.perf.equity) || []).map((p) => p.v),
-      buyHold: (rep.perf && rep.perf.buyHold) || [],
-      fees: rep.ranged ? undefined : ((rep.stats || {}).fees),
-      openPL: rep.openProfit,
-      openTrades: (rep.position && rep.position.open) || 0,
-      maxLong: rep.ranged ? undefined : rep.maxLong,
-      maxShort: rep.ranged ? undefined : rep.maxShort,
-      marginCalls: rep.marginCalls, // ROUND213: live count (row shows — when ranged)
-    });
-  } catch (e) { S = null; }
-  if (!S) return;
   const head = U.el('div', 'tst-sec-h', box);
   head.textContent = 'Performance summary';
-  const pctS = (v) => ((v >= 0 ? '+' : '') + (Math.round(v * 100) / 100).toFixed(2) + '%');
-  const M = (x) => ((typeof x === 'number' && isFinite(x)) ? fmtMoney(x, cur) : '—');
-  const MC = (x) => ((!isFinite(x)) ? '' : (x >= 0 ? ' tst-pos' : ' tst-neg'));
-  const MP = (x, p) => ((!isFinite(x)) ? '—' : (fmtMoney(x, cur) + ' ' + pctS(isFinite(p) ? p : 0)));
-  const PF = (x) => (x === Infinity ? '∞' : fmtN(x, 3));
-  const N3 = (x) => (isFinite(x) ? fmtN(x, 3) : '—');
-  const PC = (side, x) => ((side.n === 0 || !isFinite(x)) ? '—' : ((Math.round(x * 100) / 100).toFixed(2) + '%'));
-  const BR = (side, x) => ((side.n === 0 || !isFinite(x)) ? '—' : ((Math.round(x * 100) / 100).toFixed(2)));
-  const Q = (x) => ((typeof x === 'number' && isFinite(x)) ? fmtN(x, 4) : '—');
-  const has = (side) => side.n > 0;
-  const sh = S.shared || {};
-  const openN = (rep.position && rep.position.open) || 0;
-  const rows = [
-    ['net', 'Net Profit', MP(S.all.net, S.all.netPct), MC(S.all.net), has(S.long) ? MP(S.long.net, S.long.netPct) : '—', MC(S.long.net), has(S.short) ? MP(S.short.net, S.short.netPct) : '—', MC(S.short.net)],
-    ['grossp', 'Gross Profit', M(S.all.grossP), '', M(S.long.grossP), '', M(S.short.grossP), ''],
-    ['grossl', 'Gross Loss', M(S.all.grossL), '', M(S.long.grossL), '', M(S.short.grossL), ''],
-    ['runup', 'Max Run-up', MP(sh.maxRU, sh.maxRUPct), MC(sh.maxRU), '—', '', '—', ''],
-    ['drawdown', 'Max Drawdown', MP(sh.maxDD, sh.maxDDPct), (isFinite(sh.maxDD) && sh.maxDD > 0 ? ' tst-neg' : ''), '—', '', '—', ''],
-    ['bh', 'Buy & Hold Return', MP(sh.bhNet, sh.bhPct), MC(sh.bhNet), '—', '', '—', ''],
-    ['sharpe', 'Sharpe Ratio', N3(S.all.sharpe), '', N3(S.long.sharpe), '', N3(S.short.sharpe), ''],
-    ['sortino', 'Sortino Ratio', N3(S.all.sortino), '', N3(S.long.sortino), '', N3(S.short.sortino), ''],
-    ['pf', 'Profit Factor', PF(S.all.profitFactor), '', has(S.long) ? PF(S.long.profitFactor) : '—', '', has(S.short) ? PF(S.short.profitFactor) : '—', ''],
-    ['maxc', 'Max Contracts Held', (rep.ranged ? '—' : Q(Math.max(sh.maxLong || 0, sh.maxShort || 0))), '', (rep.ranged ? '—' : Q(sh.maxLong)), '', (rep.ranged ? '—' : Q(sh.maxShort)), ''],
-    ['openpl', 'Open PL', M(rep.openProfit), MC(rep.openProfit), '—', '', '—', ''],
-    ['fees', 'Commission Paid', (sh.fees == null ? '—' : M(sh.fees)), '', '—', '', '—', ''],
-    ['closed', 'Total Closed Trades', String(S.all.n), '', String(S.long.n), '', String(S.short.n), ''],
-    ['opent', 'Total Open Trades', String(openN), '', '—', '', '—', ''],
-    ['wins', 'Number Winning Trades', String(S.all.wins), '', String(S.long.wins), '', String(S.short.wins), ''],
-    ['losses', 'Number Losing Trades', String(S.all.losses), '', String(S.long.losses), '', String(S.short.losses), ''],
-    ['winpct', 'Percent Profitable', PC(S.all, S.all.winPct), '', PC(S.long, S.long.winPct), '', PC(S.short, S.short.winPct), ''],
-    ['avg', 'Avg Trade', has(S.all) ? MP(S.all.avg, S.all.avgPct) : '—', MC(S.all.avg), has(S.long) ? MP(S.long.avg, S.long.avgPct) : '—', MC(S.long.avg), has(S.short) ? MP(S.short.avg, S.short.avgPct) : '—', MC(S.short.avg)],
-    ['avgw', 'Avg Winning Trade', has(S.all) ? M(S.all.avgW) : '—', '', has(S.long) ? M(S.long.avgW) : '—', '', has(S.short) ? M(S.short.avgW) : '—', ''],
-    ['avgl', 'Avg Losing Trade', has(S.all) ? M(S.all.avgL) : '—', '', has(S.long) ? M(S.long.avgL) : '—', '', has(S.short) ? M(S.short.avgL) : '—', ''],
-    ['ratio', 'Ratio Avg Win / Avg Loss', has(S.all) ? PF(S.all.ratio) : '—', '', has(S.long) ? PF(S.long.ratio) : '—', '', has(S.short) ? PF(S.short.ratio) : '—', ''],
-    ['largestw', 'Largest Winning Trade', has(S.all) ? MP(S.all.largestW, S.all.largestWPct) : '—', MC(S.all.largestW), has(S.long) ? MP(S.long.largestW, S.long.largestWPct) : '—', MC(S.long.largestW), has(S.short) ? MP(S.short.largestW, S.short.largestWPct) : '—', MC(S.short.largestW)],
-    ['largestl', 'Largest Losing Trade', has(S.all) ? MP(S.all.largestL, S.all.largestLPct) : '—', MC(S.all.largestL), has(S.long) ? MP(S.long.largestL, S.long.largestLPct) : '—', MC(S.long.largestL), has(S.short) ? MP(S.short.largestL, S.short.largestLPct) : '—', MC(S.short.largestL)],
-    ['bars', 'Avg # Bars in Trades', BR(S.all, S.all.avgBars), '', BR(S.long, S.long.avgBars), '', BR(S.short, S.short.avgBars), ''],
-    ['barsw', 'Avg # Bars in Winning Trades', BR(S.all, S.all.avgWBars), '', BR(S.long, S.long.avgWBars), '', BR(S.short, S.short.avgWBars), ''],
-    ['barsl', 'Avg # Bars in Losing Trades', BR(S.all, S.all.avgLBars), '', BR(S.long, S.long.avgLBars), '', BR(S.short, S.short.avgLBars), ''],
-    ['margin', 'Margin Calls', (rep.ranged ? '—' : String(sh.marginCalls != null ? sh.marginCalls : 0)), '', '—', '', '—', ''],
-  ];
+  /* ROUND324 (roadmap P5-01): the ROWS are no longer defined here. They live in
+     `tester-csv.js` as data, so the CSV export and this table cannot drift apart —
+     a row added below and not to the export (or the reverse) was the failure mode
+     this refactor removes. What stays local is the FORMATTING: the panel abbreviates
+     (12.3K) because the column is ~70px wide, and the export does not, because a
+     spreadsheet cannot sum "12.3K". */
+  let rows = [];
+  try { rows = perfRows(rep, PANEL_FMT); } catch (e) { rows = []; }
+  if (!rows.length) return;
   const hr = U.el('div', 'tst-prow tst-ph', box);
   for (const h of ['', 'All', 'Long', 'Short']) {
     const c = U.el('span', h ? 'tst-pv' : 'tst-pl', hr);
     c.textContent = h;
   }
-  for (const [key, label, a, ac, l, lc, s, sc] of rows) {
+  for (const row of rows) {
     const r = U.el('div', 'tst-prow', box);
-    r.dataset.pk = key;
+    r.dataset.pk = row.key;
     const nm = U.el('span', 'tst-pl', r);
-    nm.textContent = label;
-    const cells = [[a, ac], [l, lc], [s, sc]];
+    nm.textContent = row.label;
+    const cells = [[row.a, row.ac], [row.l, row.lc], [row.s, row.sc]];
     for (const [txt, cls] of cells) {
-      const c = U.el('span', 'tst-pv' + (cls || ''), r);
+      /* ROUND324: the class names from the shared row model carry NO leading space
+         (they are `tst-pos`, not ` tst-pos`), so joining them with 'tst-pv' by
+         concatenation produced `tst-pvtst-pos` — the cell lost its `tst-pv` class
+         and every row looked empty to the R194 check. Join with a space instead. */
+      const c = U.el('span', ('tst-pv ' + (cls || '')).trim(), r);
       c.textContent = txt;
     }
   }
@@ -856,6 +833,29 @@ function downloadCsv(rep) {
   } catch (e) { Log.warn('panel', 'CSV export failed', e) }
 }
 
+/* ROUND324 (roadmap P5-01): the SECOND export — the Performance summary itself.
+   The roadmap is explicit that this sits BESIDE the trades button, not instead of
+   it, because they answer different questions ("what happened trade by trade" vs
+   "how did the strategy do"). Shares the download pattern above; only the text
+   differs, so there is still one way a CSV leaves this panel. */
+function downloadSummaryCsv(rep) {
+  try {
+    const csv = perfCsv(rep);
+    const name = perfFileName(rep.title);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 500);
+    return name;
+  } catch (e) {
+    Log.warn('panel', 'summary CSV export failed', e);
+    return null;
+  }
+}
+
 Tester.refresh = function () {
   let insts = [];
   try { insts = PineUI.strategyInstances() || []; } catch (e) { insts = []; }
@@ -1010,6 +1010,26 @@ Tester.render = function (pane, instId) {
     }
   } catch (e) {}
   csvBtn.addEventListener('click', () => downloadCsv(rep));
+  /* ROUND324 (roadmap P5-01): the summary CSV, a SECOND button beside the trades
+     export — the roadmap asks for it next to the existing one, not replacing it.
+     Same icon family, different tooltip, and an id so the E2E can find it. */
+  const sumBtn = U.el('button', 'mini-btn tst-csv tst-csv-sum', head2);
+  sumBtn.type = 'button';
+  sumBtn.id = 'tst-csv-summary';
+  sumBtn.title = 'Export the Performance summary as CSV';
+  sumBtn.setAttribute('aria-label', 'Export performance summary');
+  sumBtn.innerHTML = icon('downloadBold');
+  try {
+    const glyph = sumBtn.querySelector('svg');
+    if (glyph) {
+      glyph.setAttribute('width', '15');
+      glyph.setAttribute('height', '15');
+      glyph.style.width = '15px';
+      glyph.style.height = '15px';
+      glyph.style.flex = 'none';
+    }
+  } catch (e) {}
+  sumBtn.addEventListener('click', () => downloadSummaryCsv(rep));
   const head3 = U.el('div', 'tst-thead', tbl);
   for (const h of ['#', 'Side', 'Qty', 'Entry', '@', 'Exit', '@', 'Net P&L', 'Return']) {
     const c = U.el('span', 'tst-th', head3);

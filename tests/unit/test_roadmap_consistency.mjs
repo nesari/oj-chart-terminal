@@ -136,14 +136,24 @@ function num(s) {
 /* ---------- C. strategy-tester metric rows ---------- */
 {
   const tester = readSource('src/renderer/js/panels/tester.js');
-  const rows = [...tester.matchAll(/^\s+\['([a-z0-9]+)',\s*'[A-Z]/gm)];
+  /* ROUND324 (roadmap P5-01): the rows MOVED to `tester-csv.js` so the panel and
+     the CSV export share ONE definition (the round's whole point). The gate follows
+     the source of truth: the row model file. Counting them in the panel would now
+     only prove the panel has no rows of its own — which is the desired state. */
+  const model = readSource('src/renderer/js/panels/tester-csv.js');
+  const rows = [...model.matchAll(/^\s+\['([a-z0-9]+)',\s*'[A-Z]/gm)];
   /* 27 = the All/Long/Short table (ROUND194). Pinned because P5 restructures it
      and a silent row loss is invisible in the UI until a user counts. */
   ok(rows.length === 27, 'the tester renders 27 metric rows', `found ${rows.length}`);
   const mm = /\*{0,2}(\d+)\*{0,2} (?:ردیف )?متریک/.exec(ROADMAP);
   ok(!!mm, 'the roadmap states the metric count');
-  ok(mm && num(mm[1]) === rows.length, 'the roadmap metric count matches tester.js',
-    mm ? `roadmap ${mm[1]}, tester ${rows.length}` : '');
+  ok(mm && num(mm[1]) === rows.length, 'the roadmap metric count matches the row model',
+    mm ? `roadmap ${mm[1]}, model ${rows.length}` : '');
+  /* and the panel must NOT carry a second copy of the rows */
+  const dupInPanel = [...tester.matchAll(/^\s+\['([a-z0-9]+)',\s*'Net Profit'/gm)];
+  ok(dupInPanel.length === 0, 'the panel has no second copy of the summary rows');
+  ok(/perfRows\(/.test(tester), 'the panel renders the shared rows');
+  ok(/perfCsv\(/.test(tester), 'the export writes the shared rows');
 }
 
 /* ---------- D. gate sizes ---------- */

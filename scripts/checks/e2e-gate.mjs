@@ -154,6 +154,7 @@ const PANEL_SUITES = [
   'e2e_round321_oco.py',                /* P4-04 */
   'e2e_round322_trade_sound.py',        /* P4-05 */
   'e2e_round323_history_csv.py',        /* P4-06 */
+  'e2e_round324_tester_summary_csv.py', /* P5-01 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
