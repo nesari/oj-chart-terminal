@@ -10,12 +10,32 @@
 import { U } from '../core/util.js';
 import { icon } from '../ui/icons.js';
 import { PineUI } from '../chart/pine-ui.js';
-import { tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupDrawdown, tradesAnalysis, perfSummary } from '../../../core/pine/stdlib/strategy.js';
+import { tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupDrawdown, drawdownSeries, tradesAnalysis, perfSummary } from '../../../core/pine/stdlib/strategy.js';
 import { perfRows, perfCsv, perfFileName } from './tester-csv.js'; /* ROUND324: shared summary rows */
 import { GoToDate } from '../panels/gotodate.js';
+import { App } from '../../../core/state.js'; /* ROUND325: the equity hover drives the chart crosshair */
+import { Manager } from '../chart/manager.js';
 import { Log } from '../../../core/logger.js';
 
 const Tester = {};
+
+/**
+ * ROUND325: the one horizontal axis the equity and the drawdown charts share.
+ *
+ * Both charts are drawn with the same `viewBox` width and the same plot margins, so
+ * if they compute X from the same (t0, t1) and the same zoom window, a timestamp
+ * lands on the same pixel in both. Anything less and the drawdown curve appears to
+ * describe a different moment than the dip above it.
+ */
+function perfAxis(W, PL, PR, t0, t1) {
+  const za = perfZoom ? perfZoom.a : 0, zb = perfZoom ? perfZoom.b : 1;
+  const zw0 = t0 + (t1 - t0) * za, zw1 = t0 + (t1 - t0) * zb;
+  const span = Math.max(1e-9, zw1 - zw0);
+  return {
+    za, zb, zw0, zw1,
+    X: (t) => PL + ((t - zw0) / span) * (W - PL - PR),
+  };
+}
 
 /* ROUND324: the Performance-summary FORMATTING the panel wants. The row/number
    selection is shared with the CSV export (tester-csv.js); only the presentation
@@ -108,6 +128,48 @@ function fmtN(v, digits) {
   if (typeof v !== 'number') return String(v);
   if (!isFinite(digits)) return String(Math.round(v * 100) / 100);
   return v.toFixed(digits);
+}
+
+/* ROUND325 (roadmap P5-02): select a trade in List of trades from the equity curve.
+ *
+ * TWO THINGS MAKE THIS NON-TRIVIAL, and both are the reason "scroll to the row"
+ * is not a one-liner here:
+ *
+ *  1. THE LIST IS PAGED (100/page, newest first) and rebuilt from scratch on every
+ *     render. A trade from three months ago is not in the DOM at all, so it cannot
+ *     be scrolled to until its page is built. We jump the pager to the page that
+ *     holds it, THEN scroll.
+ *  2. THE RESULT MUST BE VISIBLE. If the row were only marked, a click on the curve
+ *     would look like nothing happened — the failure this whole item exists to fix.
+ *     So the dock is shown and the row is scrolled into view.
+ *
+ * State is module-level and consumed by the next `Tester.render`, which is the
+ * only place the pager and the rows are built.
+ */
+let revealReq = null;
+
+function revealTrade(tr) {
+  if (!tr) return false;
+  const n = Number(tr.n);
+  if (!isFinite(n) || n < 1) return false;
+  /* The PAGE cannot be computed here: it depends on how many trades the CURRENT
+     report has, and this function only knows the trade. render() computes it. */
+  revealReq = { n, at: Date.now() };
+  /* open the dock FIRST (the trade list lives in it), then let IT render. Opening
+     the dock already runs Tester.refresh() -> render(), which consumes revealReq
+     and marks the row. A second explicit render() here would run AFTER that
+     consumption and redraw the same page WITHOUT the marker — the row would be in
+     view but unmarked, which looks like the click did nothing. `Tester._showDock`
+     is injected at boot by the dock module; importing it here would be a cycle. */
+  if (typeof Tester._showDock === 'function') {
+    try { Tester._showDock(); return true; } catch (e) {}
+  }
+  /* no dock module wired (tests, or a stripped build): render directly */
+  const sel = curSel;
+  if (sel) {
+    try { Tester.render(sel.pane, sel.instId); } catch (e) {}
+  }
+  return true;
 }
 
 function statRow(grid, label, value, cls) {
@@ -245,10 +307,13 @@ function renderPerf(box, rep) {
   const W = 1200, H = 300, PT = 10, PR = 64, PL = 8, AXH = 24;
   const plotY1 = H - AXH;
   const t0 = eq[0].t, t1 = eq[eq.length - 1].t;
-  /* ROUND182: zoom window (fractions); everything maps through it. */
-  const za = perfZoom ? perfZoom.a : 0, zb = perfZoom ? perfZoom.b : 1;
-  const zw0 = t0 + (t1 - t0) * za, zw1 = t0 + (t1 - t0) * zb;
-  const X = (t) => PL + ((t - zw0) / Math.max(1e-9, zw1 - zw0)) * (W - PL - PR);
+  /* ROUND325 (roadmap P5-02): the horizontal geometry moved into ONE helper so the
+     drawdown chart below can be pixel-aligned with this one. Two charts stacked
+     under the same time axis and landing on different x positions is exactly the
+     misalignment this section exists to remove — the plot area (PL, PR) and the
+     zoom window must be the SAME numbers, not two copies of them. */
+  const AX = perfAxis(W, PL, PR, t0, t1);
+  const X = AX.X, zw0 = AX.zw0, zw1 = AX.zw1, za = AX.za, zb = AX.zb;
   const Y = (v) => PT + (1 - (v - mn) / (mx - mn)) * (plotY1 - PT);
   const inW = (t) => t >= zw0 && t <= zw1;
   const wrap = U.el('div', 'tst-perfwrap', box);
@@ -433,6 +498,20 @@ function renderPerf(box, rep) {
          click-through that jumps the chart to the trade entry. */
       const showBh = perfShow.bh && bh.length > 1;
       const tr = activeTrade(rep.trades, np.t);
+      /* ROUND325 (roadmap P5-02): the CHART's crosshair follows the equity hover.
+         Two charts (the backtest curve and the price chart) were showing two
+         different moments in one window, so "what was price doing at this dip?"
+         meant moving the mouse and reading a second, unrelated line.
+
+         It goes through Manager.syncCrossMove — the module that already owns
+         "put this timestamp's crosshair on the other charts" (the Layout > Sync
+         feature). A second implementation here would ignore the user's sync
+         settings and, worse, drift from the one that handles the future margin and
+         the indicator sub-panes. */
+      try {
+        const panes = (App.panes || []).filter((p) => p && p.symbol && p.barTimes && p.barTimes.length);
+        for (const pn of panes) Manager.syncCrossMove(pn, np.t);
+      } catch (e) {}
       U.clear(tip);
       tip.onclick = null;
       if (tr) {
@@ -452,10 +531,29 @@ function renderPerf(box, rep) {
         if (showBh) row('tst-d-bh', 'Buy and hold', fmtMoney(nearest(bh, np.t).v, cur));
         const dt = U.el('div', 'tst-tip-d', tip);
         dt.textContent = fmtTip(np.t);
-        const go = U.el('div', 'tst-tip-go', tip);
-        go.textContent = 'Click to show on chart';
-        tip.style.cursor = 'pointer';
-        tip.onclick = () => { try { if (tr.entryTime != null) GoToDate.jump(tr.entryTime); } catch (e) {} };
+        /* ROUND325 (roadmap P5-02): A CLICK ON THE CURVE GOES TO THE TRADE.
+           The old hint said "Click to show on chart" and did exactly that: it
+           jumped the CHART to the entry time and left the trade list wherever it
+           was, so "which trade is this dip?" was still a manual search. Two
+           buttons now, because they are two different destinations and one label
+           cannot honestly describe both. */
+        const goRow = U.el('div', 'tst-tip-go', tip);
+        const goChart = U.el('button', 'tst-tip-btn', goRow);
+        goChart.type = 'button';
+        goChart.textContent = 'Show on chart';
+        goChart.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          try { if (tr.entryTime != null) GoToDate.jump(tr.entryTime); } catch (e) {}
+        });
+        const goList = U.el('button', 'tst-tip-btn', goRow);
+        goList.type = 'button';
+        goList.textContent = 'Show in trades';
+        goList.title = 'Select this trade in List of trades';
+        goList.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          revealTrade(tr);
+        });
+        tip.onclick = () => revealTrade(tr);
       } else {
         tip.style.cursor = '';
         const dt = U.el('div', 'tst-tip-d', tip);
@@ -483,6 +581,13 @@ function renderPerf(box, rep) {
     cross.classList.add('hidden');
     dot.classList.add('hidden');
     tip.classList.add('hidden');
+    /* ROUND325: the chart crosshair this hover placed must go with it, or the price
+       chart keeps a line pinned to a moment the user stopped looking at. */
+    try {
+      for (const pn of (App.panes || [])) {
+        if (pn && typeof Manager.syncCrossClear === 'function') Manager.syncCrossClear(pn);
+      }
+    } catch (e) {}
   });
   /* ROUND182: wheel zooms the time window around the cursor (TV detail
      zoom), double-click resets to the full span. */
@@ -500,11 +605,23 @@ function renderPerf(box, rep) {
       const nb = na + nw;
       perfZoom = (nb - na >= 0.999) ? null : { a: na, b: nb };
       renderPerf(box, rep);
+      /* ROUND325: the drawdown is a SEPARATE chart instance, so re-rendering the
+         equity does not touch it — it kept the full window (data-zw 0,1) while the
+         equity zoomed, and the two curves described different spans. Both must be
+         redrawn from the same perfZoom, always. */
+      try {
+        const dd = document.getElementById('tst-dd');
+        if (dd) renderDrawdown(dd, rep);
+      } catch (e) {}
     } catch (e) {}
   }, { passive: false });
   svg.addEventListener('dblclick', () => {
     perfZoom = null;
     try { renderPerf(box, rep); } catch (e) {}
+    try {
+      const dd = document.getElementById('tst-dd');
+      if (dd) renderDrawdown(dd, rep);
+    } catch (e) {}
   });
   wrap.insertBefore(svg, tip);
   box.appendChild(wrap);
@@ -513,6 +630,105 @@ function renderPerf(box, rep) {
   const sgn = (v) => ((isFinite(v) && v > 0 ? '+' : '') + fmtMoney(v, cur));
   cap2.textContent = 'Cumulative ' + sgn(last(eq))
     + (bh.length ? '  ·  Buy&hold ' + sgn(last(bh)) : '');
+}
+
+/* ROUND325 (roadmap P5-02): the DRAWDOWN curve.
+ *
+ * Its own chart, under the equity, because it has its own scale. TradingView draws
+ * it as a shaded area under the equity line for a good reason: the number "Max
+ * Drawdown 12%" never says WHEN, how often, or how long the strategy stayed under
+ * water — and a strategy that bleeds steadily has the same max as one that took a
+ * single hit.
+ *
+ * The series is percent below the RUNNING PEAK (see drawdownSeries in the engine),
+ * so 0 is "at a high" and the curve only ever goes down within a segment and snaps
+ * back to 0 at a new high. That shape is the information.
+ *
+ * Deliberately NOT hoverable: the equity chart above already owns the crosshair and
+ * tooltip for this time axis, and a second tooltip 100px below the first is a
+ * second place for the same number to disagree with itself.
+ */
+function renderDrawdown(box, rep) {
+  U.clear(box);
+  if (!box || !rep) return null;
+  const perf = rep.perf || {};
+  const cap = (typeof perf.capital === 'number' && isFinite(perf.capital)) ? perf.capital : 0;
+  const eqAbs = (perf.equity || []).filter((p) => p && isFinite(p.t) && typeof p.v === 'number' && isFinite(p.v));
+  if (eqAbs.length < 2) return null;
+  let series = [];
+  try { series = drawdownSeries(eqAbs); } catch (e) { series = []; }
+  if (series.length < 2) return null;
+  const maxDD = series.reduce((m, p) => Math.max(m, p.dd), 0);
+
+  const head = U.el('div', 'tst-sec-h', box);
+  head.textContent = 'Drawdown';
+  const tag = U.el('span', 'tst-dd-tag', head);
+  tag.textContent = 'max ' + maxDD.toFixed(2) + '%';
+  tag.classList.add(maxDD > 0 ? 'tst-neg' : '');
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 1200, H = 120, PT = 8, PR = 64, PL = 8, AXH = 4;
+  const plotY1 = H - AXH;
+  const t0 = series[0].t, t1 = series[series.length - 1].t;
+  /* ROUND325: the SAME axis helper the equity chart uses, with the same W/PL/PR —
+     that is what makes a timestamp land on the same pixel in both charts. */
+  const AX = perfAxis(W, PL, PR, t0, t1);
+  const X = AX.X;
+  const za = AX.za, zb = AX.zb;
+  /* the y scale is 0..max, padded, so a flat (zero-drawdown) run still draws a
+     visible baseline; a zero-height chart reads as "missing", not "perfect" */
+  const top = Math.max(maxDD, 0.0001) * 1.12;
+  const Y = (v) => PT + (Math.min(top, Math.max(0, v)) / top) * (plotY1 - PT);
+
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.setAttribute('class', 'tst-svg tst-svg-dd');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Drawdown, percent below the running peak');
+  /** test seam: the peak drawdown the chart drew, and the zoom window it used */
+  svg.setAttribute('data-maxdd', String(Math.round(maxDD * 100) / 100));
+  svg.setAttribute('data-zw', (Math.round(za * 1000) / 1000) + ',' + (Math.round(zb * 1000) / 1000));
+
+  /* the area under the curve (down to the baseline), then the line on top */
+  let area = 'M ' + (Math.round(X(series[0].t) * 10) / 10) + ' ' + (Math.round(plotY1 * 10) / 10) + ' ';
+  let linePts = '';
+  for (const p of series) {
+    const x = Math.round(X(p.t) * 10) / 10, y = Math.round(Y(p.dd) * 10) / 10;
+    area += 'L ' + x + ' ' + y + ' ';
+    linePts += x + ',' + y + ' ';
+  }
+  area += 'L ' + (Math.round(X(series[series.length - 1].t) * 10) / 10) + ' ' + (Math.round(plotY1 * 10) / 10) + ' Z';
+  const ap = document.createElementNS(NS, 'path');
+  ap.setAttribute('class', 'tst-ddc-area');
+  ap.setAttribute('d', area);
+  svg.appendChild(ap);
+  const pl = document.createElementNS(NS, 'polyline');
+  pl.setAttribute('class', 'tst-ddc-line');
+  pl.setAttribute('points', linePts.trim());
+  svg.appendChild(pl);
+  /* right-axis labels: 0 at the top (at a high) and the max at the bottom */
+  const ax = (label, y) => {
+    const tx = document.createElementNS(NS, 'text');
+    tx.setAttribute('class', 'tst-ax');
+    tx.setAttribute('x', String(W - PR + 5));
+    tx.setAttribute('y', String(Math.round(y * 10) / 10));
+    tx.textContent = label;
+    svg.appendChild(tx);
+  };
+  ax('0%', PT + 8);
+  if (maxDD > 0) ax('-' + maxDD.toFixed(1) + '%', plotY1 - 2);
+  /* the baseline is the peak: an explicit line, never left to grid chance */
+  const base = document.createElementNS(NS, 'line');
+  base.setAttribute('class', 'tst-ddc-base');
+  base.setAttribute('x1', String(PL));
+  base.setAttribute('x2', String(W - PR));
+  base.setAttribute('y1', String(Math.round(PT * 10) / 10));
+  base.setAttribute('y2', String(Math.round(PT * 10) / 10));
+  svg.appendChild(base);
+
+  box.appendChild(svg);
+  void cap;
+  return { maxDD, series, svg };
 }
 
 /* ROUND177: "Profits and losses" — P&L grouped By signals (entryId, like
@@ -971,6 +1187,16 @@ Tester.render = function (pane, instId) {
   if (perfBox && rep.perf && rep.perf.equity && rep.perf.equity.length > 1) {
     try { renderPerf(perfBox, rep); } catch (e) {}
   }
+  /* ROUND325 (roadmap P5-02): the drawdown curve rides directly under the equity,
+     sharing its time axis and zoom window. Cleared here too, so a report with no
+     equity data cannot leave the PREVIOUS strategy's drawdown on screen. */
+  const ddBox = document.getElementById('tst-dd');
+  if (ddBox) {
+    U.clear(ddBox);
+    if (rep.perf && rep.perf.equity && rep.perf.equity.length > 1) {
+      try { renderDrawdown(ddBox, rep); } catch (e) {}
+    }
+  }
   /* ROUND177: signal/side breakdown + CSV live on the same report. */
   groupsRep = rep;
   const groupsBox = document.getElementById('tst-groups');
@@ -1040,6 +1266,13 @@ Tester.render = function (pane, instId) {
   const allTrades = rep.trades || [];
   const tkey = String(instId) + '|' + allTrades.length + '|' + (rangeSel ? rangeSel.from + '-' + rangeSel.to : 'full');
   if (tkey !== lastTradeKey) { lastTradeKey = tkey; tradePage = 0; }
+  /* ROUND325: a trade chosen on the equity curve must land on ITS page. The list is
+     ORDERED NEWEST-FIRST, so trade #n (1-based, oldest first) sits at reverse index
+     total-n — the page is derived from the report LENGTH, not from n alone, and a
+     page computed as floor((n-1)/100) sends a curve click to the wrong page (silent:
+     the row is simply not there and nothing appears to happen). */
+  const wanted = revealReq && (revealReq.n > 0) ? revealReq.n : 0;
+  if (wanted) tradePage = Math.floor((allTrades.length - wanted) / 100);
   const pg = paginate(allTrades.length, tradePage, 100);
   tradePage = pg.page;
   const trades = allTrades.slice().reverse().slice(pg.start, pg.end);
@@ -1050,6 +1283,13 @@ Tester.render = function (pane, instId) {
   }
   for (const t of trades) {
     const r = U.el('div', 'tst-trow', tbl);
+    /* ROUND325: the row a curve click asked for gets a persistent marker (not a
+       transient flash) so the user can see WHICH row was chosen after the scroll
+       ends. */
+    if (wanted && Number(t.n) === wanted) {
+      r.classList.add('tst-trow-sel');
+      r.dataset.sel = '1';
+    }
     /* ROUND175: Return = signed profit over entry notional (TV List-of-trades
        column); guards zero/na notionals. */
     let ret = null;
@@ -1086,6 +1326,17 @@ Tester.render = function (pane, instId) {
     next.title = 'Older trades';
     next.disabled = pg.page >= pg.pages - 1;
     next.addEventListener('click', () => { tradePage = Math.min(pg.pages - 1, pg.page + 1); Tester.render(pane, instId); });
+  }
+  /* ROUND325: scroll the chosen row into view AFTER the list exists. Done here,
+     not in revealTrade(), because at click time the row had not been built yet. */
+  if (wanted) {
+    const hit = tbl.querySelector('.tst-trow[data-sel="1"]');
+    if (hit && hit.scrollIntoView) {
+      try { hit.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {
+        try { hit.scrollIntoView(); } catch (e2) {}
+      }
+    }
+    revealReq = null;   /* one-shot: a later re-render must not keep jumping */
   }
 };
 

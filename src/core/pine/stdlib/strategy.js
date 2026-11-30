@@ -1832,6 +1832,32 @@ function perfSummary(trades, o) {
   };
 }
 
+/* ROUND325 (roadmap P5-02): the drawdown as its OWN series, in PERCENT below the
+   running peak — the curve TradingView draws under the equity.
+
+   Why a series and not a single max number: "Max Drawdown 12%" says how bad it got,
+   never WHEN, how often, or how long it stayed under water. A strategy that bleeds
+   steadily and one that takes a single hit have the same max and completely
+   different health.
+
+   Pure and non-cumulative (a new peak resets it to 0), so the caller can draw it
+   against the SAME time axis as the equity. Values are 0..100 (positive numbers
+   that get deeper as the loss grows), because a chart labelled "Drawdown %" that
+   plots negative numbers is one coordinate flip away from being read upside down. */
+function drawdownSeries(rows) {
+  const out = [];
+  let peak = null;
+  for (const p of (rows || [])) {
+    if (!p || !isFinite(p.t) || typeof p.v !== 'number' || !isFinite(p.v)) continue;
+    if (peak == null || p.v > peak) peak = p.v;
+    /* a peak of 0 or below has no percentage scale (equity started at zero, or the
+       account is in the red throughout) — report 0 rather than Infinity/NaN */
+    const dd = (peak > 0) ? ((peak - p.v) / peak) * 100 : 0;
+    out.push({ t: p.t, dd: Math.max(0, dd) });
+  }
+  return out;
+}
+
 /* ROUND184 (chart trade markers, TV parity): entry/exit markers for closed
    trades. timeOf maps a bar index to epoch seconds (null = skip that end).
    Newest 1000 trades max (2000 markers) so giant histories can't stall the
@@ -1857,4 +1883,4 @@ function tradeMarkers(trades, timeOf) {
   return out;
 }
 
-export { brokerInit, brokerClone, brokerFills, brokerGet, brokerAccount, strategyTradeField, pushBrokerBar, brokerStats, downsample, tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupDrawdown, tradeReturn, tradesAnalysis, perfSummary, tradeMarkers, fns as strategyFns };
+export { brokerInit, brokerClone, brokerFills, brokerGet, brokerAccount, strategyTradeField, pushBrokerBar, brokerStats, downsample, tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupDrawdown, drawdownSeries, tradeReturn, tradesAnalysis, perfSummary, tradeMarkers, fns as strategyFns };

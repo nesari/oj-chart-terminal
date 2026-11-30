@@ -714,3 +714,32 @@ button.tst-chip.off i { background: var(--text-dim); }
 .ae-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
 .ae-scope-l { font-size: 12px; color: var(--text-dim); }
 .ae-pill.disabled { opacity: .45; }
+
+/* ---------- drawdown curve under the equity (ROUND325 / P5-02) ----------
+   NOTE THE PREFIX: `tst-ddc-*`, not `tst-dd`. `.tst-dd` is ALREADY the stroke of
+   the run-up/drawdown hover pair on the equity chart, so reusing it would have
+   restyled an existing line from a different feature (the exact collision ROUND320
+   hit with `.ts-row`). Each rule is scoped to the curve's own SVG class as well. */
+#tst-dd { margin-top: 2px; }
+.tst-svg-dd { display: block; width: 100%; height: auto; }
+.tst-ddc-area { fill: rgba(242, 54, 69, .16); stroke: none; }
+.tst-ddc-line { fill: none; stroke: #f23645; stroke-width: 1.2; }
+.tst-ddc-base { stroke: rgba(120, 123, 134, .45); stroke-width: 1; }
+.tst-dd-tag {
+  margin-left: 8px; font-size: 10.5px; font-weight: 600;
+  color: var(--text-dim); font-variant-numeric: tabular-nums;
+}
+.tst-dd-tag.tst-neg { color: var(--red); }
+/* the row a curve click selected in List of trades */
+.tst-trow.tst-trow-sel {
+  background: rgba(41, 98, 255, .14);
+  box-shadow: inset 2px 0 0 var(--blue);
+}
+/* the tooltip's two destination buttons */
+.tst-tip-go { display: flex; gap: 6px; margin-top: 4px; }
+.tst-tip-btn {
+  flex: 1 1 auto; padding: 3px 7px; border-radius: 4px; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--border);
+  color: var(--text); font-family: inherit; font-size: 10.5px;
+}
+.tst-tip-btn:hover { border-color: var(--blue); color: #fff; background: rgba(41, 98, 255, .2); }

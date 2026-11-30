@@ -205,6 +205,10 @@ StratDock.init = function () {
   if (StratDock.els.root) return;
   const r = document.getElementById('strat-dock');
   if (!r) return;
+  /* ROUND325 (roadmap P5-02): the tester needs a way to OPEN this dock without
+     importing it (that would be a cycle: stratdock imports tester). Injecting the
+     one function it needs keeps the dependency pointing one way. */
+  try { Tester._showDock = () => StratDock.show(); } catch (e) {}
   const g = (id) => document.getElementById(id);
   StratDock.els = {
     root: r, body: g('sd-body'), overview: g('sd-overview'), trades: g('sd-trades'),
