@@ -355,6 +355,16 @@ function num(s) {
   ok(/perfRows/.test(repSrc) && !/perfSummary\(/.test(repSrc),
     'the report reuses the row model instead of recomputing the table');
 
+  /* ROUND327 (roadmap P5-04): the comparison. Two rules that a "simplification"
+     would quietly invert or hide:
+       - a LOWER drawdown is better, so the direction table must say so;
+       - a descriptive metric (a trade count) has NO winner. */
+  const cmpSrc = read('src/renderer/js/panels/tester-compare.js');
+  ok(/maxDD: -1/.test(cmpSrc) && /maxDDpct: -1/.test(cmpSrc),
+    'the comparison knows a smaller drawdown is better');
+  ok(/trades: 0/.test(cmpSrc), 'a trade count has no better direction');
+  ok(/kind: 'n\/a'/.test(cmpSrc), 'an undefined value is reported as n/a, not a tie');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

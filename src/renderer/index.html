@@ -414,6 +414,7 @@
         <span id="sd-tabs">
           <button type="button" class="sd-tab on" data-sdtab="overview">Overview</button>
           <button type="button" class="sd-tab" data-sdtab="trades">List of trades</button>
+          <button type="button" class="sd-tab" data-sdtab="compare">Compare</button>
         </span>
         <span class="dlg-spacer"></span>
         <button class="mini-btn" id="sd-refresh" title="Refresh report"></button>
@@ -465,6 +466,12 @@
         <div id="sd-trades" class="hidden">
           <div id="tst-pos"></div>
           <div id="tst-trades"></div>
+        </div>
+        <!-- ROUND327 (roadmap P5-04): compare two strategies. A third tab, because
+             it needs two reports and its own picker; folding it into Overview would
+             make the ordinary single-strategy view pay for a feature it never uses. -->
+        <div id="sd-compare" class="hidden">
+          <div id="tst-compare"></div>
         </div>
       </div>
     </div>

@@ -104,7 +104,7 @@ StratDock.toggle = function () {
 /* ---------- tabs ---------- */
 
 function setTab(t) {
-  StratDock._tab = t === 'trades' ? 'trades' : 'overview';
+  StratDock._tab = (t === 'trades' || t === 'compare') ? t : 'overview';
   U.lsSet(K.tab, StratDock._tab);
   const e = StratDock.els;
   document.querySelectorAll('#sd-tabs .sd-tab').forEach((b) => {
@@ -112,6 +112,10 @@ function setTab(t) {
   });
   if (e.overview) e.overview.classList.toggle('hidden', StratDock._tab !== 'overview');
   if (e.trades) e.trades.classList.toggle('hidden', StratDock._tab !== 'trades');
+  /* ROUND327 (roadmap P5-04): the compare tab renders on demand — it needs the
+     instance list, which changes as scripts are added or removed. */
+  if (e.compare) e.compare.classList.toggle('hidden', StratDock._tab !== 'compare');
+  if (StratDock._tab === 'compare') { try { Tester.renderCompare(); } catch (err) {} }
 }
 
 /* ---------- sticky toolbar: testing period + capital ---------- */
@@ -212,6 +216,7 @@ StratDock.init = function () {
   const g = (id) => document.getElementById(id);
   StratDock.els = {
     root: r, body: g('sd-body'), overview: g('sd-overview'), trades: g('sd-trades'),
+    compare: g('sd-compare'),
     range: g('sd-range'), custom: g('sd-custom'), from: g('sd-from'), to: g('sd-to'),
     cap: g('sd-cap'), cur: g('sd-cur'), apply: g('sd-apply'), marks: g('sd-marks'),
     refresh: g('sd-refresh'), expand: g('sd-expand'), collapse: g('sd-collapse'), close: g('sd-close'),

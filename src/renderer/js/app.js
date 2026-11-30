@@ -52,6 +52,7 @@ import { OcoView } from './trade/oco-view.js';
 import { HistoryCsv } from './trade/history-csv.js'; /* ROUND323 */
 import { Report } from './panels/tester-report.js'; /* ROUND326 */
 import { ReportPng } from './panels/report-png.js';
+import { Compare as TesterCompare } from './panels/tester-compare.js'; /* ROUND327 */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -493,6 +494,9 @@ function boot() {
          the tester dock and call Tester.sharePng/shareHtml). */
       Report,
       ReportPng,
+      /* ROUND327: the two-strategy comparison, for the E2E. Named apart from the
+         chart-overlay Compare that already lives on this facade. */
+      TesterCompare,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

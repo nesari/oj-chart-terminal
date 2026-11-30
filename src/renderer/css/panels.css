@@ -743,3 +743,44 @@ button.tst-chip.off i { background: var(--text-dim); }
   color: var(--text); font-family: inherit; font-size: 10.5px;
 }
 .tst-tip-btn:hover { border-color: var(--blue); color: #fff; background: rgba(41, 98, 255, .2); }
+
+/* ---------- Compare two strategies (ROUND327 / P5-04) ----------
+   `tst-cmp-*` prefix, scoped under #sd-compare: the ROUND320/R325 lesson is that a
+   short shared name (tst-dd, ts-row) silently restyles another feature. */
+#sd-compare { padding: 4px 10px 12px; }
+.tst-cmp-pick { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px 0 8px; }
+.tst-cmp-sel { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); }
+.tst-cmp-sel select {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+  color: var(--text); font-family: inherit; font-size: 11.5px; padding: 3px 6px; outline: 0;
+}
+.tst-cmp-table { display: flex; flex-direction: column; }
+.tst-cmp-row {
+  display: grid; grid-template-columns: minmax(140px, 1.4fr) 1fr 1fr 92px;
+  gap: 8px; align-items: center; padding: 3px 4px;
+  border-bottom: 1px solid var(--border); font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.tst-cmp-row:nth-child(even) { background: rgba(120, 123, 134, .04); }
+.tst-cmp-head {
+  color: var(--text-dim); font-size: 10px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .04em;
+  border-bottom-color: var(--border2);
+}
+.tst-cmp-head > span:not(:first-child),
+.tst-cmp-v, .tst-cmp-d { text-align: right; }
+.tst-cmp-l { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tst-cmp-d { font-weight: 600; }
+.tst-cmp-d[data-kind="better"] { color: var(--green); }
+.tst-cmp-d[data-kind="worse"] { color: var(--red); }
+.tst-cmp-d[data-kind="same"] { color: var(--text-dim); font-weight: 400; }
+.tst-cmp-d[data-kind="n/a"] { color: var(--text-dim); font-weight: 400; }
+.tst-svg-cmp { display: block; width: 100%; height: auto; margin-top: 4px; }
+.tst-cmp-line { fill: none; stroke-width: 2; }
+.tst-cmp-line-a { stroke: #2962ff; }
+.tst-cmp-line-b { stroke: #ff9800; }
+.tst-cmp-legend { display: flex; gap: 14px; padding: 4px 2px 0; font-size: 11px; }
+.tst-cmp-chip { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); }
+.tst-cmp-chip::before { content: ''; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+.tst-cmp-chip-a { color: #2962ff; }
+.tst-cmp-chip-b { color: #ff9800; }

@@ -14,6 +14,7 @@ import { tradeGroups, tradesCsv, filterReport, paginate, excursionSpikes, runupD
 import { perfRows, perfCsv, perfFileName } from './tester-csv.js'; /* ROUND324: shared summary rows */
 import { Report } from './tester-report.js'; /* ROUND326: the shareable HTML report */
 import { ReportPng } from './report-png.js';  /* ROUND326: the Overview PNG */
+import { Compare } from './tester-compare.js'; /* ROUND327: two-strategy comparison */
 import { GoToDate } from '../panels/gotodate.js';
 import { App } from '../../../core/state.js'; /* ROUND325: the equity hover drives the chart crosshair */
 import { Manager } from '../chart/manager.js';
@@ -172,6 +173,168 @@ function revealTrade(tr) {
     try { Tester.render(sel.pane, sel.instId); } catch (e) {}
   }
   return true;
+}
+
+/* ROUND327 (roadmap P5-04): the Compare tab. A picker for the SECOND strategy, a
+ * table with a delta per metric, and both equity curves on one SVG.
+ *
+ * The picker offers the OTHER strategy instances on the chart — comparing a
+ * strategy with itself is allowed but pointless, so it is disabled with a reason
+ * rather than removed (a disappearing option reads as a bug). */
+let cmpB = null;   /* the second instance: { pane, instId } */
+
+function instKey(it) { return String(it.instId); }
+
+function fmtMetric(v, m) {
+  if (!isFinite(v)) return '—';
+  if (m.pct) return (Math.round(v * 100) / 100).toFixed(2) + '%';
+  if (m.money) return fmtMoney(v, null);
+  if (m.int) return String(v);
+  return (Math.round(v * 1000) / 1000).toFixed(m.num == null ? 2 : m.num);
+}
+
+function reportOf(sel) {
+  if (!sel) return null;
+  try { return PineUI.strategyReport(sel.pane, Number(sel.instId) || sel.instId); } catch (e) { return null; }
+}
+
+function renderCompare() {
+  const box = document.getElementById('tst-compare');
+  if (!box) return;
+  U.clear(box);
+  let insts = [];
+  try { insts = (PineUI.strategyInstances && PineUI.strategyInstances()) || []; } catch (e) { insts = []; }
+  const head = U.el('div', 'tst-sec-h', box);
+  head.textContent = 'Compare strategies';
+  if (insts.length < 2) {
+    const e = U.el('div', 'tst-empty', box);
+    e.textContent = insts.length === 1
+      ? 'Add a second strategy to the chart to compare it with this one.'
+      : 'No strategy on the chart yet. Add one from the Pine Editor (a strategy() script).';
+    return;
+  }
+  const selA = curSel || { pane: insts[0].pane, instId: insts[0].instId };
+  /* the second slot defaults to the first OTHER instance, so the tab is useful the
+   moment it opens */
+  if (!cmpB) {
+    const other = insts.find((it) => instKey(it) !== String(selA.instId)) || insts[0];
+    cmpB = { pane: other.pane, instId: other.instId };
+  }
+  /* a chosen instance that no longer exists (the script was deleted) falls back */
+  if (!insts.some((it) => instKey(it) === String(cmpB.instId))) {
+    const other = insts.find((it) => instKey(it) !== String(selA.instId)) || insts[0];
+    cmpB = { pane: other.pane, instId: other.instId };
+  }
+
+  const bar = U.el('div', 'tst-cmp-pick', box);
+  const mk = (label, cur, onPick, disabledFor) => {
+    const w = U.el('label', 'tst-cmp-sel', bar);
+    const t = U.el('span', '', w);
+    t.textContent = label;
+    const s = U.el('select', '', w);
+    for (const it of insts) {
+      const o = U.el('option', '', s);
+      o.value = instKey(it);
+      o.textContent = it.title + (it.status === 'error' ? ' (error)' : '');
+      /* comparing a strategy with itself is allowed but pointless: mark it */
+      if (disabledFor != null && instKey(it) === String(disabledFor)) o.textContent += ' — same as the other side';
+    }
+    s.value = String(cur);
+    s.addEventListener('change', () => {
+      const it = insts.find((x) => instKey(x) === s.value);
+      if (!it) return;
+      onPick({ pane: it.pane, instId: it.instId });
+      renderCompare();
+    });
+    return s;
+  };
+  mk('A', selA.instId, (v) => { curSel = v; Tester.render(v.pane, v.instId); }, cmpB.instId);
+  mk('B', cmpB.instId, (v) => { cmpB = v; }, selA.instId);
+
+  const repA = reportOf(selA);
+  const repB = reportOf(cmpB);
+  if (!repA && !repB) {
+    const e = U.el('div', 'tst-empty', box);
+    e.textContent = 'Neither strategy has a report yet.';
+    return;
+  }
+
+  /* ---- the metric table: side by side + a signed delta ---- */
+  const rows = Compare.rows(repA, repB, { format: fmtMetric });
+  const grid = U.el('div', 'tst-cmp-table', box);
+  const hr = U.el('div', 'tst-cmp-row tst-cmp-head', grid);
+  for (const h of ['Metric', repA ? String(repA.title || 'A') : 'A', repB ? String(repB.title || 'B') : 'B', 'Delta']) {
+    const c = U.el('span', '', hr);
+    c.textContent = h;
+  }
+  for (const r of rows) {
+    const row = U.el('div', 'tst-cmp-row', grid);
+    row.dataset.ck = r.key;
+    /* the RAW sample each side, so anything reading this row back (a test, a future
+       export) compares the same numbers the engine compared — never the formatted
+       strings, which rounding makes equal or unequal for the wrong reason */
+    row.dataset.va = (isFinite(r.sampleA) ? String(r.sampleA) : '');
+    row.dataset.vb = (isFinite(r.sampleB) ? String(r.sampleB) : '');
+    const nm = U.el('span', 'tst-cmp-l', row);
+    nm.textContent = r.label;
+    const a = U.el('span', 'tst-cmp-v', row);
+    a.textContent = r.a;
+    const b = U.el('span', 'tst-cmp-v', row);
+    b.textContent = r.b;
+    const d = U.el('span', 'tst-cmp-d', row);
+    d.dataset.kind = r.cmp.kind;
+    /* 'better'/'worse' is from the A-vs-B perspective and is only meaningful when
+       the metric HAS a direction; the engine already returns 'same' for the rest */
+    d.textContent = r.cmp.kind === 'n/a' ? '—' : (r.cmp.deltaText || '');
+    d.title = r.cmp.kind === 'better' ? 'A is better on this metric'
+      : r.cmp.kind === 'worse' ? 'B is better on this metric'
+        : (r.cmp.kind === 'n/a' ? 'not comparable (a value is undefined)' : 'no difference');
+  }
+
+  /* ---- both equity curves on one SVG, as percent return ---- */
+  const ov = Compare.overlay(repA, repB);
+  if (ov.series.length) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const sub = U.el('div', 'tst-sec-h', box);
+    sub.textContent = 'Equity comparison (% return)';
+    const W = 1200, H = 240, P = 10, PR = 56;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('class', 'tst-svg tst-svg-cmp');
+    svg.setAttribute('data-series', String(ov.series.length));
+    const X = (t) => P + t * (W - P - PR);
+    const Y = (v) => P + (1 - (v - ov.mn) / (ov.mx - ov.mn)) * (H - 2 * P);
+    /* the zero line, because "percent return" only means something against it */
+    const zl = document.createElementNS(NS, 'line');
+    zl.setAttribute('class', 'tst-zero');
+    zl.setAttribute('x1', String(P));
+    zl.setAttribute('x2', String(W - PR));
+    zl.setAttribute('y1', String(Math.round(Y(0) * 10) / 10));
+    zl.setAttribute('y2', String(Math.round(Y(0) * 10) / 10));
+    svg.appendChild(zl);
+    ov.series.forEach((s, i) => {
+      const pl = document.createElementNS(NS, 'polyline');
+      pl.setAttribute('class', 'tst-cmp-line tst-cmp-line-' + (i === 0 ? 'a' : 'b'));
+      pl.setAttribute('points', s.points.map((p) =>
+        (Math.round(X(p.t) * 10) / 10) + ',' + (Math.round(Y(p.v) * 10) / 10)).join(' '));
+      svg.appendChild(pl);
+    });
+    const leg = U.el('div', 'tst-cmp-legend', box);
+    ov.series.forEach((s, i) => {
+      const chip = U.el('span', 'tst-cmp-chip tst-cmp-chip-' + (i === 0 ? 'a' : 'b'), leg);
+      chip.textContent = s.name;
+    });
+    const ax = (v) => {
+      const tx = document.createElementNS(NS, 'text');
+      tx.setAttribute('class', 'tst-ax');
+      tx.setAttribute('x', String(W - PR + 5));
+      tx.setAttribute('y', String(Math.round(Y(v) * 10) / 10));
+      tx.textContent = (v >= 0 ? '+' : '') + (Math.round(v * 10) / 10) + '%';
+      svg.appendChild(tx);
+    };
+    ax(ov.mx); ax(ov.mn);
+    box.appendChild(svg);
+  }
 }
 
 /* ROUND326 (roadmap P5-03): the shareable report. Two artefacts, each with the
@@ -1423,6 +1586,10 @@ Tester.setRange = function (fromSec, toSec) {
 Tester.clearRange = function () { rangeSel = null; Tester.refresh(); };
 Tester.getRange = function () { return rangeSel ? { from: rangeSel.from, to: rangeSel.to } : null; };
 Tester.currentSel = function () { return curSel; };
+/* ROUND327 (roadmap P5-04): the compare tab renders itself (it owns its second
+   slot), and the dock calls it when that tab is shown. */
+Tester.renderCompare = function () { try { renderCompare(); } catch (e) {} };
+Tester.comparePair = function () { return { a: curSel, b: cmpB }; };
 /* ROUND326 (roadmap P5-03): bound to the dock's buttons; they read the CURRENT
    report so the shared file always matches what is on screen. */
 Tester.sharePng = function () {
