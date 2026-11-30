@@ -37,6 +37,7 @@
  * @module trade/dock
  */
 import { App } from '../../../core/state.js';
+import { Log } from '../../../core/logger.js';
 import { U } from '../core/util.js';
 import { UI } from '../drawing/ui.js';
 import { icon } from '../ui/icons.js';
@@ -46,6 +47,7 @@ import { TradeModify } from './modify.js';
 import { GoToDate } from '../panels/gotodate.js';
 import { TZ } from '../../../core/timezone.js';
 import { stopsCheck } from '../../../core/demo-math.js';
+import { TrailUI } from './trail-ui.js'; /* ROUND320: trailing / break-even / close-by */
 
 const K = { vis: 'mt5_tr_dock', h: 'mt5_tr_dock_h', tab: 'mt5_tr_dock_tab', range: 'mt5_tr_hist_range',
   sortP: 'mt5_tr_sort_pos', sortH: 'mt5_tr_sort_hist', sortO: 'mt5_tr_sort_ord',
@@ -202,6 +204,38 @@ const TradeDock = {
       this._render();
     });
     this._liveTick = setInterval(() => this._updateLive(), 600);
+    /* ROUND320 (roadmap P4-02/P4-03): trail / break-even / close-by. The engine
+       takes its prices and positions from here, so it owns no data source and the
+       dock stays the one place that knows what is open. */
+    try {
+      TrailUI.wire({
+        positions: () => {
+          try { return TradeRoute.positions() || []; } catch (e) { return []; }
+        },
+        prices: () => {
+          /* the same last-price cache the dock's live grid uses */
+          const out = {};
+          try {
+            for (const p of TradeRoute.positions() || []) {
+              if (p && p.symbol && this._last) out[p.symbol] = this._last[p.symbol];
+            }
+          } catch (e) {}
+          return out;
+        },
+        modify: (ticket, sl) => {
+          try { return TradeRoute.modifySLTP(ticket, sl, undefined); } catch (e) { return null; }
+        },
+        closeBy: (pair) => {
+          /* close-by is one partial close on the BIGGER leg, with the smaller
+             leg's volume — the existing `close(ticket, volume)` already does a
+             partial exit, so there is one path to the broker, not two. */
+          const small = (Number(pair.buy.volume) <= Number(pair.sell.volume)) ? pair.buy : pair.sell;
+          const big = (small === pair.buy) ? pair.sell : pair.buy;
+          try { return TradeRoute.close(big.ticket, Number(small.volume) || 0); } catch (e) { return null; }
+        },
+      });
+      TrailUI.init();
+    } catch (e) { Log.debug('trade', 'trailing UI failed to start', e) }
     const vis = U.lsGet(K.vis, 'open');
     this._installBottomToggle();
     if (vis !== 'hidden') this.show(true); else this._syncToggle();

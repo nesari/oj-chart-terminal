@@ -45,6 +45,8 @@ import { Watchlist } from './panels/watchlist.js';
 import { WatchlistLists as Watchlists } from './panels/watchlist-lists.js';
 import * as AlertDelivery from './panels/alert-delivery.js';
 import { Ladder } from './trade/ladder.js'; /* ROUND319: order ladder */
+import * as TrailingApi from './trade/trailing.js'; /* ROUND320 */
+import { TrailUI } from './trade/trail-ui.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -477,6 +479,9 @@ function boot() {
       alertDelivery: AlertDelivery,
       /* ROUND319: the order ladder, so the E2E can drive it. */
       Ladder,
+      /* ROUND320: trailing / break-even / close-by, same reason. */
+      trailingApi: TrailingApi,
+      TrailUI,
     };
   }
 

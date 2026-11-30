@@ -262,6 +262,22 @@ function num(s) {
   const ci = readSource('.github/workflows/ci.yml');
   ok(!/docs:-pre-v-all-prose/.test(ci), 'ci.yml has no impossible docs job');
 
+  /* ROUND320: a class name must belong to ONE panel.
+     The trailing UI's `.ts-row` collided with Time & Sales' `.ts-row`, so a 130px
+     flex basis landed on the first cell of every T&S row and pushed that panel
+     14px wide — a bug that hid for a full round because the R309 overflow sweep
+     usually runs with a different tab active. A scoped selector cannot leak. */
+  /* comments are stripped first: this very comment naming `.ts-row` would
+     otherwise match, which is the third time that lesson has come up */
+  const tradeCss = stripComments(read('src/renderer/css/trade.css'));
+  const leakyTsRow = (tradeCss.match(/^([^{]*\.ts-row\b[^{]*)\{/gm) || [])
+    .filter((r) => r && /\.trail-|#trail-settings|#closeby-list/.test(r));
+  ok(leakyTsRow.length === 0, 'no trailing rule targets `.ts-row` (Time & Sales owns it)',
+    leakyTsRow.join(' '));
+  ok(/#trail-settings \.trail-row/.test(tradeCss),
+    'the trailing rows are container-scoped');
+  ok(/#closeby-list \.cb-row/.test(tradeCss), 'the close-by rows are container-scoped');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
