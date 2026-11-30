@@ -182,9 +182,7 @@ def main():
             dd = rows.get('maxDDpct') or {}
             check('there is a drawdown row', bool(dd.get('label')), list(rows.keys()))
             # The panel must not re-derive the direction: whatever the engine decides
-            # for these two displayed numbers is what must be painted. Comparing the
-            # rendered kind against the engine's own verdict is the contract that
-            # actually breaks when someone "simplifies" the sign in the render path.
+            # for these two displayed numbers is what must be painted.
             verdict = page.evaluate("""({a, b}) => {
               const T = window.__app.TesterCompare;
               return T.cmp(a, b, -1);      // drawdown: LOWER is better
@@ -194,17 +192,39 @@ def main():
                   dd.get('kind') == verdict.get('kind'), {'painted': dd.get('kind'), 'engine': verdict.get('kind')})
             check('the row exposes the RAW samples it compared (not the rounded text)',
                   dd.get('rawA') is not None and dd.get('rawB') is not None, dd)
-            # and the rule itself: smaller is better
-            if isinstance(verdict.get('delta'), (int, float)) and verdict.get('delta') not in (0, None):
-                smaller_is_a = verdict['delta'] < 0
-                check('a SMALLER drawdown is the better strategy',
-                      verdict.get('kind') == ('better' if smaller_is_a else 'worse'),
-                      {'delta': verdict.get('delta'), 'kind': verdict.get('kind')})
-            # the two strategies really do differ on this metric, or the direction
-            # check above proves nothing (it went silent on a 4.00 vs 4.00 tie)
-            check('the two strategies have DIFFERENT drawdowns (a real comparison)',
-                  abs((dd.get('rawA') or 0) - (dd.get('rawB') or 0)) > 1e-6,
-                  {'a': dd.get('rawA'), 'b': dd.get('rawB')})
+
+            # THE DIRECTION ITSELF, proved deterministically. The two live strategies
+            # can end up with the same drawdown (the demo feed is what it is), so a
+            # live-only assertion silently proves nothing — it went quiet exactly
+            # that way on CI. Two synthetic reports through the SAME row builder the
+            # panel uses make the rule testable without market data.
+            synth = page.evaluate("""() => {
+              const T = window.__app.TesterCompare;
+              const mk = (cap, end) => ({ title: 's', initialCapital: cap, currency: 'USD', trades: [],
+                perf: { capital: cap, equity: [{ t: 1, v: cap }, { t: 2, v: cap * 0.8 }, { t: 3, v: end }] } });
+              /* A bottoms 20% below its peak, B only 5% */
+              const a = mk(10000, 10000);
+              const b = { title: 'b', initialCapital: 10000, currency: 'USD', trades: [],
+                perf: { capital: 10000, equity: [{ t: 1, v: 10000 }, { t: 2, v: 9500 }, { t: 3, v: 10000 }] } };
+              const rows = T.rows(a, b, { format: (v) => String(v) });
+              const dd = rows.find((r) => r.key === 'maxDDpct');
+              return { a: dd.sampleA, b: dd.sampleB, kind: dd.cmp.kind, delta: dd.cmp.delta };
+            }""")
+            check('a deeper drawdown on A is announced as WORSE for A',
+                  synth.get('kind') == 'worse', synth)
+            check('and the deeper drawdown really is the larger number',
+                  (synth.get('a') or 0) > (synth.get('b') or 0), synth)
+            # the inverse, so the check cannot pass by accident in one direction
+            inv = page.evaluate("""() => {
+              const T = window.__app.TesterCompare;
+              const deep = { title: 'd', initialCapital: 10000, currency: 'USD', trades: [],
+                perf: { capital: 10000, equity: [{ t: 1, v: 10000 }, { t: 2, v: 8000 }, { t: 3, v: 10000 }] } };
+              const shallow = { title: 's', initialCapital: 10000, currency: 'USD', trades: [],
+                perf: { capital: 10000, equity: [{ t: 1, v: 10000 }, { t: 2, v: 9800 }, { t: 3, v: 10000 }] } };
+              const rows = T.rows(shallow, deep, { format: (v) => String(v) });
+              return rows.find((r) => r.key === 'maxDDpct').cmp.kind;
+            }""")
+            check('a shallower drawdown on A is announced as BETTER for A', inv == 'better', inv)
 
             # a profit factor of Infinity must not be painted as a numeric win
             pf = rows.get('profitFactor') or {}
