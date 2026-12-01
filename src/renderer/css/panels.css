@@ -836,3 +836,25 @@ button.tst-chip.off i { background: var(--text-dim); }
   display: flex; align-items: center; gap: 8px; padding: 10px 8px;
   color: var(--text-dim); font-size: 11.5px;
 }
+
+/* ---------- News search / week nav / sort (ROUND333 / P7-02) ----------
+   `nf-` prefix inside #news-filters, so nothing leaks into another panel. */
+.nf-search { display: flex; align-items: center; gap: 5px; }
+.nf-q {
+  flex: 1 1 auto; min-width: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+  color: var(--text); font-family: inherit; font-size: 11.5px; padding: 4px 8px; outline: 0;
+}
+.nf-q:focus { border-color: var(--blue); }
+.nf-sort {
+  flex: 0 0 auto; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 5px; color: var(--text); font-family: inherit; font-size: 10.5px;
+  padding: 3px 4px; outline: 0;
+}
+#news-sym-only.on { background: rgba(41, 98, 255, .2); color: #fff; border-color: rgba(41, 98, 255, .5); }
+.nf-week { display: flex; align-items: center; gap: 6px; padding: 4px 0 0; }
+.nf-wbtn { flex: 0 0 auto; font-size: 13px; line-height: 1; padding: 0 7px; }
+.nf-wlabel {
+  flex: 1 1 auto; text-align: center; font-size: 10.5px; color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}

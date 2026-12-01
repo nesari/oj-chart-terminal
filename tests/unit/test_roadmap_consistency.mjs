@@ -437,6 +437,21 @@ function num(s) {
   ok(/prev == null/.test(tsFilterSrc),
     'the tick rule rejects a missing previous price (Number(null) is 0)');
 
+  /* ROUND333 (roadmap P7-02): the news calendar. Three rules that a plausible
+     refactor would quietly invert. */
+  const nfSrc = read('src/renderer/js/panels/news-filter.js');
+  ok(/METALS_AND_INDICES\.test\(sym\)[\s\S]{0,200}\/\^\[A-Z\]\{6\}/.test(nfSrc),
+    'the metals/indices rule runs BEFORE the FX-pair rule (XAUUSD is not "XAU")');
+  ok(/\.every\(\(term\) => hay\.includes\(term\)\)/.test(nfSrc),
+    'search is AND, not OR');
+  ok(/Date\.UTC\(\+p\.year, p\.monthIdx, \+p\.day, 0, 0, 0\)/.test(nfSrc),
+    'the week edge comes from the LOCAL date, not a divided wall clock');
+  const newsSrc = read('src/renderer/js/panels/news.js');
+  ok(/winE\(News\.items/.test(newsSrc), 'the panel filters through the shared engine');
+  ok(/newsTooltip\(/.test(newsSrc), 'the chart tooltip is built in one place');
+  ok(!/function inDayRange/.test(newsSrc),
+    'the old duplicate day-range rule is gone (one answer to "which week")');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

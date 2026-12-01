@@ -329,9 +329,30 @@
               <span id="news-count" class="news-count"></span>
             </div>
             <div id="news-filters">
+              <!-- ROUND333 (roadmap P7-02): search, week navigation, sort and the
+                   "only what affects this symbol" toggle. -->
+              <div class="nf-sec">
+                <div class="nf-search">
+                  <input type="text" id="news-q" class="nf-q" placeholder="Search events, e.g. CPI usd"
+                         spellcheck="false" autocomplete="off">
+                  <button class="mini-btn" id="news-sym-only" title="Show only events that affect the current symbol">Symbol</button>
+                  <select id="news-sort" class="nf-sort" title="Sort order">
+                    <option value="time">Time</option>
+                    <option value="impact">Impact</option>
+                    <option value="currency">Currency</option>
+                  </select>
+                </div>
+              </div>
               <div class="nf-sec">
                 <div class="nf-title">Show days</div>
                 <div class="nf-row" id="news-days"></div>
+                <!-- ROUND333: relative week navigation, so "what happened last week"
+                     is two clicks rather than a date picker. -->
+                <div class="nf-week">
+                  <button class="mini-btn nf-wbtn" id="news-prevweek" title="Previous week">‹</button>
+                  <span class="nf-wlabel" id="news-weeklabel">This week</span>
+                  <button class="mini-btn nf-wbtn" id="news-nextweek" title="Next week">›</button>
+                </div>
               </div>
               <div class="nf-sec">
                 <div class="nf-title">Impact</div>

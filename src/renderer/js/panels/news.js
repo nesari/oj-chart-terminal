@@ -15,6 +15,9 @@ import { App } from '../../../core/state.js';
 import { TZ } from '../../../core/timezone.js';
 import { axisTimeTag } from '../drawing/tools.js';
 import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
+import {
+  window as winE, weekWindow, tooltip as newsTooltip, SORTS,
+} from './news-filter.js'; /* ROUND333 (P7-02) */
 
 const IMPACTS = [['high', 'High'], ['med', 'Medium'], ['low', 'Low']];
 const CCYS = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'NZD', 'CHF', 'CNY'];
@@ -25,7 +28,9 @@ const IMP_COL = { high: '#f23645', med: '#f7c948', low: '#787b86' };
    'all' by default. Applies to the chart lines/pills AND the panel list
    (both render from News.visible). */
 const DAYS = [['all', 'All'], ['today', 'Today'], ['tomorrow', 'Tomorrow'],
-  ['thisweek', 'This week'], ['lastweek', 'Last week']];
+  ['thisweek', 'This week'], ['lastweek', 'Last week'],
+  /* ROUND333: the navigated window the ‹ / › buttons move through */
+  ['week', 'Week']];
 const MONTH_IDX = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
   Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
 
@@ -52,38 +57,67 @@ CCYS.forEach((c) => { DEF_CFG.ccy[c] = true; });
 function save() { U.lsSet('mt5_news_cfg', News.cfg); }
 
 /* ---------- filtering ---------- */
-/* ROUND66: local (chart-timezone) day serial — derived from the SAME
-   TZ.partsUtc funnel the day headers render with, so the selector's
-   "today / this week" and the list's day groups can never disagree.
-   Monday-based week index: (serial + 3) / 7 — the epoch (Thu) keeps the
-   days before it in week 0, every Monday starts a new week. */
-function daySerial(utcSec) {
-  const p = TZ.partsUtc(App.tz, utcSec);
-  return Math.floor(Date.UTC(+p.year || 1970,
-    MONTH_IDX[p.monthShort] != null ? MONTH_IDX[p.monthShort] : 0,
-    +p.day || 1) / 86400000);
-}
-function inDayRange(utcSec, range) {
-  if (!range || range === 'all') return true;
-  const s = daySerial(utcSec);
-  const n = daySerial(Math.floor(Date.now() / 1000));
-  if (range === 'today') return s === n;
-  if (range === 'tomorrow') return s === n + 1;
-  const wk = (x) => Math.floor((x + 3) / 7);
-  if (range === 'thisweek') return wk(s) === wk(n);
-  if (range === 'lastweek') return wk(s) === wk(n) - 1;
-  return true;
-}
+/* ROUND333 (roadmap P7-02): the day serial / inDayRange pair that used to live here
+   is GONE. The day chips now produce an epoch WINDOW through `rangeFor()`, which
+   delegates the week arithmetic to `news-filter.js` (where it is tested against a
+   half-hour timezone). Keeping the old pair as well would have been two answers to
+   "which week is this", and the list and the chart would eventually disagree. */
 News.visible = function () {
   /* ROUND131: the LIST is decoupled from the master chart switch — visibility
      here means "matches the active filters", nothing else. The chart painter
-     (paintNews) applies cfg.on on top of this for the CHART visuals only. */
+     (paintNews) applies cfg.on on top of this for the CHART visuals only.
+     ROUND333 (roadmap P7-02): the day chips select a WINDOW (today / this week /
+     last week / a navigated week); search, sort and the symbol toggle ride on top
+     of it through the shared filter engine. */
   if (!News.cfg || !News.loaded) return [];
   const day = News.cfg.day || 'all';
-  return News.items.filter((e) =>
-    News.cfg.impact[e.impact] !== false && News.cfg.ccy[e.currency] !== false &&
-    inDayRange(e.time, day));
+  const range = day === 'all' ? {} : rangeFor(day);
+  return winE(News.items, {
+    q: News.cfg.q || '',
+    impacts: News.cfg.impact,
+    ccys: News.cfg.ccy,
+    symbol: News.cfg.symOnly ? activeSymbol() : '',
+    from: range.from,
+    to: range.to,
+    sort: News.cfg.sort || 'time',
+  });
 };
+
+/** The epoch window a day chip implies, using the shared (tested) week maths. */
+function rangeFor(day) {
+  const now = Math.floor(Date.now() / 1000);
+  if (day === 'today' || day === 'tomorrow' || day === 'all') {
+    const parts = (sec) => tzPartsOf(sec);
+    const w = weekWindow(0, now, parts);
+    const p = tzPartsOf(now);
+    const midnight = Math.floor(wallOf(p) / 86400) * 86400 - offsetOf(p, now);
+    const add = day === 'tomorrow' ? 86400 : 0;
+    return { from: midnight + add, to: midnight + add + 86400 - 1 };
+  }
+  if (day === 'thisweek' || day === 'lastweek' || day === 'week') {
+    const delta = day === 'lastweek' ? -1 : (News.cfg.weekDelta || 0);
+    const w = weekWindow(delta, now, (sec) => tzPartsOf(sec));
+    return { from: w.from, to: w.to };
+  }
+  return {};
+}
+
+function tzPartsOf(sec) {
+  const p = TZ.partsUtc(App.tz, sec);
+  const mo = MONTH_IDX[p.monthShort] != null ? MONTH_IDX[p.monthShort] : 0;
+  return { year: +p.year || 1970, monthIdx: mo, day: +p.day || 1,
+    hour: +p.hour || 0, minute: +p.minute || 0, second: +p.second || 0 };
+}
+function wallOf(p) {
+  return Date.UTC(p.year, p.monthIdx, p.day, p.hour, p.minute, p.second) / 1000;
+}
+function offsetOf(p, sec) { return Math.round(wallOf(p) - sec); }
+
+/** The symbol the user is watching, or '' when there is no chart. */
+function activeSymbol() {
+  const pane = App.activePane || (App.panes && App.panes[0]);
+  return pane && pane.symbol ? pane.symbol : '';
+}
 
 /* ---------- fetching ---------- */
 News.load = async function () {
@@ -236,7 +270,12 @@ function drawTip(ctx, v, c, ev) {
   ctx.save();
   ctx.setLineDash([]);
   ctx.font = '600 10px "Segoe UI", Arial, sans-serif';
-  let txt = String(ev.name || ev.currency || '');
+  /* ROUND333 (roadmap P7-02): the chart mark's tooltip now carries the TIME and the
+     numbers, not just the name — the same string the panel row would produce, built
+     in one place so the mark and the row cannot say different things about the same
+     release. `fmtClock` is the panel's own clock funnel. */
+  let txt = newsTooltip(ev, (sec2) => fmtClock(evChart ? evChart(ev) : sec2));
+  if (!txt) txt = String(ev.name || ev.currency || '');
   const MAX = 240;
   if (ctx.measureText(txt).width > MAX) {
     while (txt.length > 4 && ctx.measureText(txt + '…').width > MAX) txt = txt.slice(0, -1);
@@ -329,9 +368,23 @@ function renderDays() {
     b.addEventListener('click', () => {
       if (News.cfg.day === key) return;
       News.cfg.day = key;
+      /* picking a named range resets the week offset: "This week" must mean THIS
+         week, not "this week, three weeks from the one I navigated to" */
+      if (key === 'thisweek') News.cfg.weekDelta = 0;
       save();
       refresh();
     });
+  }
+  /* ROUND333: the navigated week's label, so "‹" and "›" cannot be pressed into a
+     week the user cannot identify */
+  const lab = document.getElementById('news-weeklabel');
+  if (lab) {
+    const delta = News.cfg.weekDelta || 0;
+    if (cur !== 'week') lab.textContent = delta ? 'navigated' : 'This week';
+    else {
+      const w = weekWindow(delta, Math.floor(Date.now() / 1000), (sec) => tzPartsOf(sec));
+      lab.textContent = delta === 0 ? 'This week' : (delta < 0 ? 'Week of ' : 'Week of ') + w.label;
+    }
   }
 }
 
@@ -460,10 +513,60 @@ News.init = function () {
     day: DAYS.some((d) => d[0] === st.day) ? st.day : 'all',
     impact: Object.assign({}, DEF_CFG.impact, st.impact || {}),
     ccy: Object.assign({}, DEF_CFG.ccy, st.ccy || {}),
+    /* ROUND333 (roadmap P7-02) */
+    q: typeof st.q === 'string' ? st.q : '',
+    sort: SORTS.some((s) => s[0] === st.sort) ? st.sort : 'time',
+    symOnly: st.symOnly === true,
+    weekDelta: Number.isFinite(st.weekDelta) ? st.weekDelta : 0,
   };
   const on = document.getElementById('news-on');
   on.checked = !!News.cfg.on;
   on.addEventListener('change', () => { News.cfg.on = on.checked; save(); refresh(); });
+  /* ROUND333 (roadmap P7-02): search, sort, the symbol toggle and week navigation.
+     Every one writes the cfg and re-renders, so the list, the count and the chart
+     marks always describe the same query. */
+  const qEl = document.getElementById('news-q');
+  if (qEl) {
+    qEl.value = News.cfg.q || '';
+    qEl.addEventListener('input', () => {
+      News.cfg.q = qEl.value;
+      save();
+      renderList();
+      renderCount();
+    });
+  }
+  const sortEl = document.getElementById('news-sort');
+  if (sortEl) {
+    sortEl.value = News.cfg.sort || 'time';
+    sortEl.addEventListener('change', () => {
+      News.cfg.sort = sortEl.value;
+      save(); refresh();
+    });
+  }
+  const symBtn = document.getElementById('news-sym-only');
+  if (symBtn) {
+    const paintSym = () => {
+      symBtn.classList.toggle('on', !!News.cfg.symOnly);
+      const sym = activeSymbol();
+      symBtn.title = News.cfg.symOnly
+        ? 'Showing only events that affect ' + (sym || 'this symbol') + ' — click to show all'
+        : 'Show only events that affect ' + (sym || 'the current symbol');
+    };
+    symBtn.addEventListener('click', () => {
+      News.cfg.symOnly = !News.cfg.symOnly;
+      save(); paintSym(); refresh();
+    });
+    paintSym();
+  }
+  const prevW = document.getElementById('news-prevweek');
+  const nextW = document.getElementById('news-nextweek');
+  const stepWeek = (d) => {
+    News.cfg.weekDelta = (News.cfg.weekDelta || 0) + d;
+    News.cfg.day = 'week';
+    save(); refresh();
+  };
+  if (prevW) prevW.addEventListener('click', () => stepWeek(-1));
+  if (nextW) nextW.addEventListener('click', () => stepWeek(1));
   /* ROUND131: the vertical dashed news lines — a pure display preference of
      the chart view (the painter repaints every frame, so the lines appear /
      vanish on the next frame) */
