@@ -147,9 +147,19 @@ def main():
               const qualifying = buf.filter((t) => Number(t.volume) >= mid).length;
               const before = TS.visibleRows().length;
               const beforeBuf = buf.length;
-              /* filter above the largest volume -> nothing passes */
+              /* filter above the largest volume SEEN SO FAR -> nothing passes. The
+                 live feed keeps appending, so the threshold is taken from the buffer
+                 AFTER the filter is applied as well; a baseline read 400ms earlier
+                 can be lower than a tick that arrived in between, and then the
+                 "nothing passes" filter legitimately passes one row. */
               TS.setMinVol(maxVol + 1);
               await new Promise((r) => setTimeout(r, 400));
+              const nowMax = TS.buffer().reduce((m, t) => Math.max(m, Number(t.volume) || 0), 0);
+              if (nowMax > maxVol) {
+                /* a bigger tick landed: raise the bar above it and re-read */
+                TS.setMinVol(nowMax + 1);
+                await new Promise((r) => setTimeout(r, 400));
+              }
               const emptyRows = document.querySelectorAll('#ts-list .ts-row').length;
               const filtered = !!document.querySelector('.ts-filtered');
               const clear = !!document.querySelector('.ts-filtered button');
