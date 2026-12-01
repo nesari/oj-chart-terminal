@@ -22,6 +22,7 @@ import {
 import {
   plan as planE, due as dueE, message as messageE, next as nextE,
 } from './news-alerts.js'; /* ROUND334 (P7-03) */
+import { emptyReason, list as dividendList } from './dividends.js'; /* ROUND335 (P7-04) */
 
 const IMPACTS = [['high', 'High'], ['med', 'Medium'], ['low', 'Low']];
 const CCYS = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'NZD', 'CHF', 'CNY'];
@@ -186,6 +187,56 @@ News.setAlertSink = function (fn) { onNewsAlert = typeof fn === 'function' ? fn 
 News.alertFired = function () { return Array.from(alertFired); };
 News.clearAlertFired = function () { alertFired.clear(); };
 News.alertPlan = alertPlan;
+
+/* ===================== ROUND335 (P7-04): corporate actions =====================
+   DATA-BLOCKED, and rendered as such. There is no dividends feed in this build, so
+   this prints the REASON (from `dividends.js`) instead of an empty grid that reads
+   as a broken fetch. The renderer already understands a feed's row shape, so the
+   day one exists the only new work is the fetch. */
+function renderDividends() {
+  const box = document.getElementById('news-dividends');
+  if (!box) return;
+  U.clear(box);
+  const sym = activeSymbol();
+  const rows = News.dividends || [];
+  if (rows.length) {
+    /* a feed produced rows: the structure is ready for them */
+    for (const r of rows) {
+      const row = U.el('div', 'nd-row', box);
+      U.el('span', 'nd-sym', row).textContent = r.symbol;
+      U.el('span', 'nd-date', row).textContent = fmtClock(r.at);
+      U.el('span', 'nd-amt', row).textContent = r.amount == null ? '—'
+        : (r.amount + (r.currency ? ' ' + r.currency : ''));
+    }
+    return;
+  }
+  const why = emptyReason({ hasFeed: News.dividendsFeed === true, symbol: sym });
+  const msg = U.el('div', 'nd-empty nd-' + why.kind, box);
+  msg.textContent = why.text;
+  /* the honest footnote: this is not a loading state, it is the final answer */
+  const note = U.el('div', 'nd-note', box);
+  note.textContent = why.kind === 'no-feed'
+    ? 'The tab is kept so a feed can fill it without moving the UI.'
+    : '';
+}
+
+/** Test/introspection seam: the reason the panel is where it is. */
+News.dividendState = function () {
+  return emptyReason({ hasFeed: News.dividendsFeed === true, symbol: activeSymbol() });
+};
+
+/** Feed a list in (the shape a provider would send) and repaint.
+ *
+ *  ROUND335: this exists because the data and the paint were separated badly — the
+ *  renderer only ran from `refresh()`, so code that SET the rows saw nothing change.
+ *  A feed hook needs an entry point that both stores and draws. The rows are
+ *  normalized HERE so a provider can hand over its raw shape. */
+News.setDividends = function (rows, hasFeed) {
+  News.dividendsFeed = hasFeed === true;
+  News.dividends = rows && rows.length ? dividendList(rows) : [];
+  try { renderDividends(); } catch (e) {}
+  return News.dividends.length;
+};
 
 /* ---------- fetching ---------- */
 News.load = async function () {
@@ -540,7 +591,7 @@ function renderList() {
   }
 }
 
-function refresh() { renderFilters(); renderList(); renderCount(); }
+function refresh() { renderFilters(); renderList(); renderCount(); renderDividends(); }
 
 News.setAll = function (group, val) {
   if (!News.cfg) return;
@@ -706,6 +757,7 @@ News.init = function () {
   renderFilters();
   renderList();
   renderCount();
+  renderDividends();
   News.load();
   setInterval(() => { try { News.load(); } catch (e) {} }, 5 * 60 * 1000);
   /* ROUND334 (roadmap P7-03): the event-alert clock. Tick every 10s: a lead time is

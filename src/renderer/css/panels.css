@@ -872,3 +872,23 @@ button.tst-chip.off i { background: var(--text-dim); }
 }
 .nf-alert-next.hidden { display: none; }
 .nf-alert-next.soon { color: var(--yellow); font-weight: 600; }
+
+/* ---------- Corporate actions / dividends (ROUND335 / P7-04) ----------
+   DATA-BLOCKED: the styles exist so a feed can fill the grid, and the EMPTY state is
+   styled to read as an answer rather than a failure. */
+.nf-divs { display: flex; flex-direction: column; gap: 2px; }
+.nd-row {
+  display: grid; grid-template-columns: 62px 1fr auto; gap: 6px;
+  padding: 2px 0; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.nd-sym { font-weight: 600; }
+.nd-date { color: var(--text-dim); }
+.nd-amt { text-align: right; color: var(--green); }
+.nd-empty {
+  padding: 6px 8px; font-size: 11px; line-height: 1.5;
+  color: var(--text-dim); background: var(--panel2);
+  border: 1px dashed var(--border); border-radius: 5px;
+}
+/* "cannot apply here" is a different fact from "nothing yet": say it differently */
+.nd-empty.nd-not-applicable { color: var(--text-dim); border-style: solid; }
+.nd-note { padding: 3px 0 0; font-size: 10px; color: var(--text-dim); font-style: italic; }

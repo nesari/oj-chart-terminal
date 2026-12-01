@@ -461,6 +461,21 @@ function num(s) {
   ok(/News\.tickAlerts/.test(newsSrc), 'the panel runs the alert clock');
   ok(/alertOn === true/.test(newsSrc), 'event alerts default OFF');
 
+  /* ROUND335 (roadmap P7-04): DATA-BLOCKED. There is no dividends feed, and the
+     requirement is honesty: the section must exist, invent nothing, and SAY why it is
+     empty. The structure must also be ready for a feed. */
+  const dvSrc = read('src/renderer/js/panels/dividends.js');
+  ok(/kind: 'no-feed'/.test(dvSrc), 'the no-feed state is its own kind');
+  ok(/REASONS\.noFeed/.test(dvSrc) && /no dividends feed/i.test(dvSrc),
+    'and it names the missing feed in words');
+  ok(/if \(ex == null && pay == null\) return null;/.test(dvSrc),
+    'a row with no date is DROPPED, never placed at "now"');
+  ok(/familyOf\(symbol\) === 'equity'/.test(dvSrc),
+    'only equities are said to pay dividends');
+  ok(/News\.setDividends/.test(newsSrc), 'the panel exposes a feed entry point that repaints');
+  ok(/news-dividends/.test(read('src/renderer/index.html')),
+    'the corporate-actions section exists in the calendar tab');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
