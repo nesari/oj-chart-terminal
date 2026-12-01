@@ -784,3 +784,55 @@ button.tst-chip.off i { background: var(--text-dim); }
 .tst-cmp-chip::before { content: ''; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
 .tst-cmp-chip-a { color: #2962ff; }
 .tst-cmp-chip-b { color: #ff9800; }
+
+/* ---------- Time & Sales grid + filters (ROUND332 / P7-01) ----------
+   THE BUG THIS FIXES: `#ts-list`, `.ts-cols` and `.ts-row` shipped with NO CSS, so
+   every row was a <div> with five <span>s at default display — five stacked lines
+   per tick instead of one row. The panel "worked" only because nobody looked.
+   Colours ride classes (round-81 CSP: no inline style). */
+.ts-cols, .ts-row {
+  display: grid;
+  /* one declaration shared by the header and the rows, so they cannot drift */
+  grid-template-columns: 62px 1fr 1fr 1fr 44px;
+  gap: 0 6px;
+  align-items: center;
+  padding: 0 8px;
+}
+.ts-cols {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--text-dim); border-bottom: 1px solid var(--border);
+  padding-top: 3px; padding-bottom: 3px;
+}
+.ts-cols > span:not(:first-child), .ts-row > span:not(:first-child) { text-align: right; }
+#ts-list { overflow-y: auto; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.ts-row { height: 17px; line-height: 17px; border-bottom: 1px solid rgba(120,123,134,.07); }
+.ts-row:hover { background: var(--panel2); }
+/* the price direction tint (kept subtle: the SIDE colour is the signal) */
+.ts-row.up .ts-c-last { color: var(--green); }
+.ts-row.down .ts-c-last { color: var(--red); }
+/* the side of the tape: a buy hit the ask, a sell hit the bid */
+.ts-buy .ts-c-last, .ts-buy .ts-c-vol { color: var(--green); }
+.ts-sell .ts-c-last, .ts-sell .ts-c-vol { color: var(--red); }
+/* a large print in the visible window: a left marker, not a colour swap, so the
+   buy/sell tint above still reads */
+.ts-big { box-shadow: inset 2px 0 0 var(--blue); }
+.ts-big .ts-c-vol { font-weight: 700; }
+
+.ts-tools { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+.ts-min { display: flex; align-items: center; gap: 3px; font-size: 10px; color: var(--text-dim); }
+.ts-min-inp {
+  width: 46px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text); font-family: inherit; font-size: 10.5px;
+  padding: 1px 4px; outline: 0;
+}
+.ts-min-inp:focus { border-color: var(--blue); }
+.ts-pause.on { color: var(--yellow); border-color: var(--yellow); }
+.ts-sum {
+  padding: 2px 8px; font-size: 10px; color: var(--text-dim);
+  border-top: 1px solid var(--border); font-variant-numeric: tabular-nums;
+}
+.ts-sum.ts-paused { color: var(--yellow); font-weight: 600; }
+.ts-filtered {
+  display: flex; align-items: center; gap: 8px; padding: 10px 8px;
+  color: var(--text-dim); font-size: 11.5px;
+}

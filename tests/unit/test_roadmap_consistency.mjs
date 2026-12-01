@@ -421,6 +421,22 @@ function num(s) {
   'and every group has content');
   ok(/openGallery/.test(edSrc), 'the editor opens the gallery');
 
+  /* ROUND332 (roadmap P7-01): Time & Sales. The panel shipped with NO CSS for its
+     rows, so every tick stacked five lines; and a pause that only stops painting
+     still collects. Both are one-line regressions, so both are pinned. */
+  const tsCss = read('src/renderer/css/panels.css');
+  ok(/\.ts-cols, \.ts-row \{[^}]*display: grid/.test(tsCss.replace(/\n/g, ' ')),
+    'the T&S rows are a grid, not stacked blocks', tsCss.slice(0, 0));
+  ok(/grid-template-columns: 62px 1fr 1fr 1fr 44px/.test(tsCss),
+    'the header and the rows share ONE column declaration');
+  const tsSrc = read('src/renderer/js/panels/timesales.js');
+  ok(/if \(this\._paused\) return;/.test(tsSrc), 'a paused panel does not collect ticks');
+  ok(/requestAnimationFrame/.test(tsSrc), 'paints are batched into an animation frame');
+  ok(/largeThreshold\(/.test(tsSrc), 'the large-trade highlight is relative, not fixed');
+  const tsFilterSrc = read('src/renderer/js/panels/ts-filter.js');
+  ok(/prev == null/.test(tsFilterSrc),
+    'the tick rule rejects a missing previous price (Number(null) is 0)');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
