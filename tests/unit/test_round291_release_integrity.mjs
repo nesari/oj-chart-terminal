@@ -39,7 +39,7 @@ const ok = (cond, label, extra) => {
 /* A throwaway "dist/" in a temp root, with the same layout electron-builder
    emits. The gate resolves dist/ relative to its own repo root, so the
    functional tests drive it through a copied script. */
-function makeFakeRepo({ feedVersion, feedFile, assetFile, assetSize, extraFeeds = true }) {
+function makeFakeRepo({ feedVersion, feedFile, assetFile, assetSize, extraFeeds = true, noFeeds = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oj-rel-'));
   fs.mkdirSync(path.join(dir, 'scripts', 'checks'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
@@ -58,7 +58,9 @@ function makeFakeRepo({ feedVersion, feedFile, assetFile, assetSize, extraFeeds 
       "releaseDate: '2026-11-13T00:00:00.000Z'",
     ].join('\n'), 'utf8');
   };
-  writeFeed('latest.yml');
+  /* ROUND336: `noFeeds` makes a release with NO update feed at all — the floor that
+     must still fail now that a SINGLE missing platform is tolerated. */
+  if (!noFeeds) writeFeed('latest.yml');
   if (extraFeeds) { writeFeed('latest-mac.yml'); writeFeed('latest-linux.yml'); }
 
   /* the real installer asset, with the size the feed claims */
@@ -74,9 +76,10 @@ function makeFakeRepo({ feedVersion, feedFile, assetFile, assetSize, extraFeeds 
   return dir;
 }
 
-function runGate(dir) {
-  const r = spawnSync(process.execPath, [path.join(dir, 'scripts', 'checks', 'check-release.mjs'), '--dist'],
-    { encoding: 'utf8', cwd: dir });
+function runGate(dir, extraArgs) {
+  const args = [path.join(dir, 'scripts', 'checks', 'check-release.mjs'), '--dist']
+    .concat(extraArgs || []);
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8', cwd: dir });
   return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
 }
 
@@ -144,11 +147,35 @@ function runGate(dir) {
     assetSize: 128,
     extraFeeds: false,
   });
+  /* ROUND336: a platform that was never BUILT is reported and skipped, not failed —
+     the macOS runner is queue-limited and 1.9.261 shipped no release because of it.
+     The FLOOR is what still matters: a release with NO feed at all is a failure, and
+     `--require-all` restores the strict rule for a hand-run audit. */
   const missRun = runGate(missing);
-  ok(missRun.code === 1, 'missing platform feeds FAIL', 'exit ' + missRun.code);
-  ok(/latest-mac\.yml exists/.test(missRun.out), 'macOS feed is reported');
-  ok(/latest-linux\.yml exists/.test(missRun.out), 'Linux feed is reported');
+  ok(missRun.code === 0, 'a platform that was never built does not fail the gate',
+    'exit ' + missRun.code);
+  ok(/not built in this run — skipped/.test(missRun.out), 'the skipped platform is reported');
+  /* the message names the PLATFORM, not the feed file — assert what it says */
+  ok(/macOS: not built/.test(missRun.out) && /Linux: not built/.test(missRun.out),
+    'and both missing platforms are named', missRun.out.slice(-200));
+  /* the same repo under --require-all MUST fail: that is the audit mode */
+  const strictRun = runGate(missing, ['--require-all']);
+  ok(strictRun.code === 1, '--require-all still fails a missing platform',
+    'exit ' + strictRun.code);
   fs.rmSync(missing, { recursive: true, force: true });
+
+  /* and NO feed at all is still a broken release, not "nothing to check" */
+  const noFeeds = makeFakeRepo({
+    feedVersion: '1.0.0',
+    feedFile: 'App-Setup-1.0.0.exe',
+    assetFile: 'App-Setup-1.0.0.exe',
+    assetSize: 128,
+    extraFeeds: false,
+    noFeeds: true,
+  });
+  const noneRun = runGate(noFeeds);
+  ok(noneRun.code === 1, 'a release with NO feed at all still FAILS', 'exit ' + noneRun.code);
+  fs.rmSync(noFeeds, { recursive: true, force: true });
 }
 
 /* ---------- B. the parser handles the real shape ---------- */

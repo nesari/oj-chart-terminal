@@ -13,7 +13,14 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DIR = path.join(ROOT, 'tests', 'unit');
+/** Per-suite timeout. 60s for most suites; the corpus budget legitimately compiles
+ *  the whole `pine-samples` collection twice per script, which is ~70s on a slow
+ *  machine — a 60s cap turned a passing suite into a "timeout" failure, which reads
+ *  exactly like a broken test. A suite that needs longer gets its own entry rather
+ *  than a global bump (a global bump would hide a genuinely hung suite for longer). */
 const TIMEOUT_MS = 60_000;
+const TIMEOUT_OVERRIDES = { 'test_round281_corpus_budget.mjs': 180_000 };
+const timeoutFor = (file) => TIMEOUT_OVERRIDES[file] || TIMEOUT_MS;
 /* Shared CI runners are usually 2 vCPU: keep some headroom for the
    timing-sensitive suites instead of saturating both cores. */
 const CONCURRENCY = process.env.CI ? 2 : 4;
@@ -47,7 +54,7 @@ function runOne(file) {
     let err = '';
     const timer = setTimeout(() => {
       try { child.kill(); } catch (e) {}
-    }, TIMEOUT_MS);
+    }, timeoutFor(file));
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('close', (code) => {

@@ -231,10 +231,18 @@ const log = (lvl, msg, ctx) => logs.push({ lvl, msg, ctx });
   ok(/dist\/\*\.yml/.test(wf), 'the *.yml update feed is uploaded');
   ok(/dist\/\*\.blockmap/.test(wf), 'the blockmap for differential downloads is uploaded');
   ok(/files:\s*out\/\*/.test(wf), 'the release job attaches the collected installers');
-  ok(/if:\s*startsWith\(github\.ref,\s*'refs\/tags\/v'\)/.test(wf),
+  /* ROUND336: the release gate was `if: startsWith(github.ref, 'refs/tags/v')`
+     alone, so one unavailable platform runner blocked the release entirely. The
+     contract is now "on a version tag, whatever the matrix CONCLUDED" — the tag
+     restriction is still there, which is what this line is really about. */
+  ok(/startsWith\(github\.ref,\s*'refs\/tags\/v'\)/.test(wf),
     'the release only runs on a version tag');
   ok(/generate_release_notes:\s*true/.test(wf), 'release notes are generated automatically');
-  ok(/needs:\s*package/.test(wf), 'the release waits for all three platform builds');
+  ok(/needs:\s*package/.test(wf), 'the release waits for the platform matrix');
+  /* and it must not require EVERY platform to succeed: a queue-limited macOS runner
+     is infrastructure, and 1.9.261 shipped no release because of it. */
+  ok(/needs\.package\.result == 'success' \|\| needs\.package\.result == 'failure'/.test(wf),
+    'an unavailable platform runner does not block the release');
 
   /* package.json must point electron-builder at the same repo the updater
      reads, or the generated app-update.yml would 404. */
