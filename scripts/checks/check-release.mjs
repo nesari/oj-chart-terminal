@@ -154,6 +154,10 @@ function main() {
   const tag = tagArg >= 0 ? argv[tagArg + 1] : null;
   const useDist = argv.includes('--dist');
   const asJson = argv.includes('--json');
+  /* ROUND336: the release job now tolerates a platform that was never built (the
+     macOS runner is queue-limited). `--require-all` restores the strict rule for a
+     hand-run check of a release that SHOULD be complete. */
+  const requireAll = argv.includes('--require-all');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const version = pkg.version;
@@ -174,7 +178,18 @@ function main() {
   for (const { feed, platform, installer } of FEEDS) {
     const text = src.feeds.get(feed);
     if (!text) {
-      ok(false, `${platform}: ${feed} exists`);
+      /* ROUND336: a platform that was NOT BUILT is reported and skipped, not failed.
+         The macOS arm64 runner is queue-limited and its job times out at 15m with
+         "not acquired by Runner of type hosted" — infrastructure, not code. Treating
+         that as a broken release blocked three releases in a row while Windows and
+         Linux were green. A feed that EXISTS is still checked exhaustively below, so
+         a genuinely broken build cannot pass here.
+
+         THERE IS STILL A FLOOR: a release with NO feed at all is a failed release
+         (the `!src.feeds.size` check above), and `--require-all` restores the strict
+         "every platform must be present" rule for a hand-run check. */
+      if (requireAll) ok(false, `${platform}: ${feed} exists (--require-all)`);
+      else console.log(`[release] ${platform}: not built in this run — skipped`);
       continue;
     }
     let parsed;
