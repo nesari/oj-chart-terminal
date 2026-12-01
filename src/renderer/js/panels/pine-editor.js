@@ -21,6 +21,12 @@ import { Manager } from '../chart/manager.js';
 import { PineScriptsStore } from './pine-scripts-store.js';
 import { PineUI } from '../chart/pine-ui.js';
 import { Log } from '../../../core/logger.js';
+import { PineComplete } from './pine-complete.js';   /* ROUND328: completion popup */
+import { contextAt } from '../../../core/pine/symbols.js';
+/* ROUND328: the generated symbol index. Imported as JSON so it ships with the app
+   and needs no fetch (CSP: no remote origins), and so a stale file is visible in
+   review rather than fetched at runtime. */
+import SYMBOL_JSON from './pine-symbols.json' with { type: 'json' };
 
 const HEIGHT_KEY = 'mt5_pine_height';
 const OPEN_KEY = 'mt5_pine_open';
@@ -170,7 +176,9 @@ function buildPanel() {
         <textarea class="pe-ta" id="pe-ta" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
       </div>
     </div>
-    <div class="pe-status" id="pe-status">Ready — pick a script, edit, then “Add to chart”.</div>`;
+    <div class="pe-status" id="pe-status">Ready — pick a script, edit, then “Add to chart”.</div>
+    <!-- ROUND328 (P6-02): the signature hint for the call the caret is inside. -->
+    <div class="pe-sig hidden" id="pe-sig"></div>`;
   const app = document.getElementById('app');
   app.insertBefore(panel, document.getElementById('bottom-toolbar'));
 
@@ -180,8 +188,10 @@ function buildPanel() {
     hl: panel.querySelector('#pe-hl'),
     ta: panel.querySelector('#pe-ta'),
     status: panel.querySelector('#pe-status'),
+    sig: panel.querySelector('#pe-sig'),
     sel: panel.querySelector('#pe-script-sel'),
   };
+  PineComplete.attach(els.ta);
 
   // ---- panel events
   panel.querySelector('#pe-close').addEventListener('click', () => PineEditor.close());
@@ -253,14 +263,44 @@ function buildPanel() {
     dirty = true;
     syncEditor();
     scheduleAutosave();
+    /* ROUND328 (P6-01): completion follows typing. It only OPENS when the caret is
+       in a completing position (after a dot, or inside an identifier long enough to
+       be worth filtering), so ordinary prose typing does not flash a popup. */
+    const ctx = contextAt(els.ta.value, els.ta.selectionStart);
+    const worthIt = ctx.kind === 'ns' || (ctx.kind === 'bare' && ctx.prefix.length >= 2);
+    if (worthIt) PineComplete.open(els.ta, { index: symbolIndex(), liveNs: liveNsFns() });
+    else PineComplete.close();
+    paintSignature();
   });
   els.ta.addEventListener('scroll', () => {
     els.hl.scrollTop = els.ta.scrollTop;
     els.hl.scrollLeft = els.ta.scrollLeft;
     els.gutter.scrollTop = els.ta.scrollTop;
+    PineComplete.close();   /* a popup pinned to the old caret would float away */
   });
   els.ta.addEventListener('keydown', (e) => {
     e.stopPropagation(); // the app's global shortcuts must not fire inside the editor
+    /* ROUND328: the popup owns the navigation keys while it is open — otherwise
+       ArrowUp/Down move the caret behind the list and Tab indents instead of
+       accepting. */
+    if (PineComplete.isOpen()) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); PineComplete.move(1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); PineComplete.move(-1); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        PineComplete.accept();
+        paintSignature();
+        return;
+      }
+      if (e.key === 'Escape') { e.preventDefault(); PineComplete.close(); return; }
+    }
+    /* Ctrl+Space: the manual trigger, for when the user closed the popup or wants
+       the list without having typed a prefix */
+    if (e.ctrlKey && e.code === 'Space') {
+      e.preventDefault();
+      PineComplete.open(els.ta, { index: symbolIndex(), liveNs: liveNsFns() });
+      return;
+    }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); saveScript(true); return; }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'Enter') { e.preventDefault(); addToChart(); return; }
     if (e.key === 'Tab') {
@@ -274,7 +314,16 @@ function buildPanel() {
       return;
     }
   });
-  els.ta.addEventListener('keyup', () => syncGutter());
+  els.ta.addEventListener('keyup', (e) => {
+    syncGutter();
+    /* the caret can move without an input event (arrows, Home/End, clicks) */
+    if (!PineComplete.isOpen()) paintSignature();
+    else if (e.key && /^(Arrow|Home|End|Page)/.test(e.key)) {
+      PineComplete.open(els.ta, { index: symbolIndex(), liveNs: liveNsFns() });
+    }
+  });
+  els.ta.addEventListener('click', () => paintSignature());
+  els.ta.addEventListener('blur', () => setTimeout(() => PineComplete.close(), 120));
   els.ta.addEventListener('focus', () => { try { Manager.setActive && null; } catch (er) {} });
 
   // ---- resize handle
@@ -346,6 +395,53 @@ function syncGutter() {
   for (let i = 1; i <= Math.max(count, 12); i++) html += i + '\n';
   els.gutter.textContent = html;
   els.gutter.scrollTop = els.ta.scrollTop;
+}
+
+/* ===================== ROUND328: completion + signature =====================
+   The static index is the generated JSON (checked in, no build at runtime); the
+   live interpreter's namespaces are merged on top so a builtin added after the
+   file was generated is still completed. */
+let _staticIndex = null;
+function symbolIndex() {
+  if (_staticIndex) return _staticIndex;
+  try { _staticIndex = SYMBOL_JSON; } catch (e) { _staticIndex = { namespaces: {}, bare: [] }; }
+  return _staticIndex;
+}
+
+/** The running interpreter's namespace objects, or null when none is loaded yet
+ *  (the editor still works from the static index).
+ *
+ *  ROUND328: reached through `PineUI.debug(pane)`, which already exposes `rt` for
+ *  diagnostics — the same door the drawing tests use. A second accessor would be
+ *  another thing to keep in sync with the runtime map. */
+function liveNsFns() {
+  try {
+    const pane = App.activePane || App.panes[0];
+    if (!pane || !PineUI.debug) return null;
+    const states = PineUI.debug(pane) || [];
+    for (const st of states) {
+      if (st && st.rt && st.rt.nsFns) return st.rt.nsFns;
+    }
+    return null;
+  } catch (e) { return null; }
+}
+
+/** Draw (or hide) the signature line for the call the caret is inside. */
+function paintSignature() {
+  const el = els.sig;
+  if (!el) return;
+  const sig = PineComplete.signatureAt(symbolIndex(), els.ta.value, els.ta.selectionStart);
+  if (!sig || (!sig.params.length && !sig.ns)) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.classList.remove('hidden');
+  el.innerHTML = '';
+  const nm = U.el('span', 'pe-sig-name', el);
+  nm.textContent = (sig.ns ? sig.ns + '.' : '') + sig.name + '(';
+  sig.params.forEach((p, i) => {
+    if (i) U.el('span', 'pe-sig-comma', el).textContent = ', ';
+    const s = U.el('span', 'pe-sig-param' + (i === sig.index ? ' on' : ''), el);
+    s.textContent = p;
+  });
+  U.el('span', 'pe-sig-close', el).textContent = ')';
 }
 
 function refreshSel(selectedId) {

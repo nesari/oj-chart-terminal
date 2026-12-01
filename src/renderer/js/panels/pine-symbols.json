@@ -1,0 +1,2262 @@
+{
+ "generated": "scripts/gen-pine-symbols.mjs",
+ "note": "Generated from a real PineRuntime, so it lists exactly the namespaces the interpreter registers. Regenerate after adding or renaming a builtin: node scripts/gen-pine-symbols.mjs",
+ "total": 324,
+ "namespaces": {
+  "ta": [
+   {
+    "name": "_cross",
+    "params": [
+     "a",
+     "b",
+     "dir"
+    ]
+   },
+   {
+    "name": "alma",
+    "params": [
+     "src",
+     "length",
+     "offset",
+     "sigma"
+    ]
+   },
+   {
+    "name": "atr",
+    "params": [
+     "len"
+    ]
+   },
+   {
+    "name": "barssince",
+    "params": [
+     "cond"
+    ]
+   },
+   {
+    "name": "bb",
+    "params": [
+     "src",
+     "len",
+     "mult"
+    ]
+   },
+   {
+    "name": "bbw",
+    "params": [
+     "src",
+     "len",
+     "mult"
+    ]
+   },
+   {
+    "name": "cci",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "change",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "cmo",
+    "params": [
+     "src",
+     "length"
+    ]
+   },
+   {
+    "name": "cog",
+    "params": [
+     "src",
+     "length"
+    ]
+   },
+   {
+    "name": "correlation",
+    "params": [
+     "x",
+     "y",
+     "length"
+    ]
+   },
+   {
+    "name": "cross",
+    "params": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "crossover",
+    "params": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "crossunder",
+    "params": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "cum",
+    "params": [
+     "src"
+    ]
+   },
+   {
+    "name": "dev",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "dmi",
+    "params": [
+     "diLength",
+     "adxLength"
+    ]
+   },
+   {
+    "name": "ema",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "falling",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "highest",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "highestbars",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "hma",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "kc",
+    "params": [
+     "src",
+     "length",
+     "mult"
+    ]
+   },
+   {
+    "name": "kcw",
+    "params": [
+     "src",
+     "length",
+     "mult"
+    ]
+   },
+   {
+    "name": "linreg",
+    "params": [
+     "src",
+     "len",
+     "offset"
+    ]
+   },
+   {
+    "name": "lowest",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "lowestbars",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "macd",
+    "params": [
+     "src",
+     "fast",
+     "slow",
+     "sig"
+    ]
+   },
+   {
+    "name": "max",
+    "params": [
+     "src"
+    ]
+   },
+   {
+    "name": "median",
+    "params": [
+     "src",
+     "length"
+    ]
+   },
+   {
+    "name": "mfi",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "min",
+    "params": [
+     "src"
+    ]
+   },
+   {
+    "name": "mode",
+    "params": [
+     "src",
+     "length"
+    ]
+   },
+   {
+    "name": "mom",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "obv",
+    "params": [
+     "vol"
+    ]
+   },
+   {
+    "name": "percentile_linear_interpolation",
+    "params": [
+     "src",
+     "percentage"
+    ]
+   },
+   {
+    "name": "percentile_nearest_rank",
+    "params": [
+     "src",
+     "percentage"
+    ]
+   },
+   {
+    "name": "percentrank",
+    "params": [
+     "src",
+     "length"
+    ]
+   },
+   {
+    "name": "pivot_point_levels",
+    "params": [
+     "typeV",
+     "anchorV",
+     "developingV"
+    ]
+   },
+   {
+    "name": "pivothigh",
+    "params": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   {
+    "name": "pivotlow",
+    "params": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   {
+    "name": "range",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "rci",
+    "params": [
+     "src",
+     "length"
+    ]
+   },
+   {
+    "name": "rising",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "rma",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "roc",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "rsi",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "sar",
+    "params": [
+     "start",
+     "inc",
+     "max"
+    ]
+   },
+   {
+    "name": "sma",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "stdev",
+    "params": [
+     "src",
+     "len",
+     "biased"
+    ]
+   },
+   {
+    "name": "stoch",
+    "params": [
+     "src",
+     "high",
+     "low",
+     "len"
+    ]
+   },
+   {
+    "name": "supertrend",
+    "params": [
+     "factor",
+     "atrLen"
+    ]
+   },
+   {
+    "name": "swma",
+    "params": [
+     "src"
+    ]
+   },
+   {
+    "name": "tr",
+    "params": [
+     "handle_na"
+    ]
+   },
+   {
+    "name": "tsi",
+    "params": [
+     "src",
+     "shortLen",
+     "longLen"
+    ]
+   },
+   {
+    "name": "valuewhen",
+    "params": [
+     "cond",
+     "src",
+     "occurrence"
+    ]
+   },
+   {
+    "name": "variance",
+    "params": [
+     "src",
+     "length",
+     "biased"
+    ]
+   },
+   {
+    "name": "vwap",
+    "params": [
+     "src"
+    ]
+   },
+   {
+    "name": "vwma",
+    "params": [
+     "src",
+     "vol",
+     "len"
+    ]
+   },
+   {
+    "name": "wma",
+    "params": [
+     "src",
+     "len"
+    ]
+   },
+   {
+    "name": "wpr",
+    "params": [
+     "len"
+    ]
+   }
+  ],
+  "math": [
+   {
+    "name": "abs",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "acos",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "asin",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "atan",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "avg",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "ceil",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "cos",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "cosh",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "exp",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "floor",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "log",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "log10",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "max",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "min",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "pow",
+    "params": [
+     "x",
+     "y"
+    ]
+   },
+   {
+    "name": "random",
+    "params": [
+     "min",
+     "max"
+    ]
+   },
+   {
+    "name": "round",
+    "params": [
+     "x",
+     "precision"
+    ]
+   },
+   {
+    "name": "round_to_mintick",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "sign",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "sin",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "sinh",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "sqrt",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "sum",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "tan",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "tanh",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "todegrees",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "name": "toradians",
+    "params": [
+     "x"
+    ]
+   }
+  ],
+  "str": [
+   {
+    "name": "contains",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "endswith",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "format",
+    "params": [
+     "pattern",
+     "args"
+    ]
+   },
+   {
+    "name": "format_time",
+    "params": [
+     "time",
+     "format",
+     "tz"
+    ]
+   },
+   {
+    "name": "length",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "lower",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "match",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "pos",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "repeat",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "replace",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "replace_all",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "split",
+    "params": [
+     "s",
+     "sep"
+    ]
+   },
+   {
+    "name": "startswith",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "substring",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "tonumber",
+    "params": [
+     "s"
+    ]
+   },
+   {
+    "name": "tostring",
+    "params": [
+     "v",
+     "fmt"
+    ]
+   },
+   {
+    "name": "trim",
+    "params": [
+     "s",
+     "rest"
+    ]
+   },
+   {
+    "name": "upper",
+    "params": [
+     "s",
+     "rest"
+    ]
+   }
+  ],
+  "color": [
+   {
+    "name": "b",
+    "params": [
+     "c"
+    ]
+   },
+   {
+    "name": "from_gradient",
+    "params": [
+     "value",
+     "bottom",
+     "top",
+     "c0",
+     "c1"
+    ]
+   },
+   {
+    "name": "g",
+    "params": [
+     "c"
+    ]
+   },
+   {
+    "name": "gradient",
+    "params": [
+     "c1",
+     "c2",
+     "step"
+    ]
+   },
+   {
+    "name": "new",
+    "params": [
+     "base",
+     "transp"
+    ]
+   },
+   {
+    "name": "r",
+    "params": [
+     "c"
+    ]
+   },
+   {
+    "name": "rgb",
+    "params": [
+     "r",
+     "g",
+     "b",
+     "transp"
+    ]
+   },
+   {
+    "name": "t",
+    "params": [
+     "c"
+    ]
+   }
+  ],
+  "array": [
+   {
+    "name": "avg",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "binary_search",
+    "params": [
+     "arr",
+     "v",
+     "sf"
+    ]
+   },
+   {
+    "name": "binary_search_leftmost",
+    "params": [
+     "arr",
+     "v",
+     "sf"
+    ]
+   },
+   {
+    "name": "binary_search_rightmost",
+    "params": [
+     "arr",
+     "v",
+     "sf"
+    ]
+   },
+   {
+    "name": "clear",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "concat",
+    "params": [
+     "arr",
+     "other"
+    ]
+   },
+   {
+    "name": "copy",
+    "params": [
+     "src"
+    ]
+   },
+   {
+    "name": "fill",
+    "params": [
+     "arr",
+     "v",
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "first",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "from",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "get",
+    "params": [
+     "arr",
+     "i"
+    ]
+   },
+   {
+    "name": "includes",
+    "params": [
+     "arr",
+     "v"
+    ]
+   },
+   {
+    "name": "indexof",
+    "params": [
+     "arr",
+     "v"
+    ]
+   },
+   {
+    "name": "insert",
+    "params": [
+     "arr",
+     "i",
+     "v"
+    ]
+   },
+   {
+    "name": "join",
+    "params": [
+     "arr",
+     "sep"
+    ]
+   },
+   {
+    "name": "last",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "lastindexof",
+    "params": [
+     "arr",
+     "v"
+    ]
+   },
+   {
+    "name": "max",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "median",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "min",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "mode",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "new",
+    "params": [
+     "size",
+     "initial",
+     "rest"
+    ]
+   },
+   {
+    "name": "new_bool",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_box",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_color",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_float",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_int",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_label",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_line",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_string",
+    "params": [
+     "size",
+     "initial"
+    ]
+   },
+   {
+    "name": "percentrank",
+    "params": [
+     "arr",
+     "n"
+    ]
+   },
+   {
+    "name": "pop",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "push",
+    "params": [
+     "arr",
+     "v"
+    ]
+   },
+   {
+    "name": "range",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "remove",
+    "params": [
+     "arr",
+     "i"
+    ]
+   },
+   {
+    "name": "reverse",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "set",
+    "params": [
+     "arr",
+     "i",
+     "v"
+    ]
+   },
+   {
+    "name": "shift",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "size",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "slice",
+    "params": [
+     "arr",
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "sort",
+    "params": [
+     "arr",
+     "order",
+     "sf"
+    ]
+   },
+   {
+    "name": "sort_indices",
+    "params": [
+     "arr",
+     "order",
+     "sf"
+    ]
+   },
+   {
+    "name": "standardize",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "stdev",
+    "params": [
+     "arr",
+     "biased"
+    ]
+   },
+   {
+    "name": "sum",
+    "params": [
+     "arr"
+    ]
+   },
+   {
+    "name": "unshift",
+    "params": [
+     "arr",
+     "v"
+    ]
+   },
+   {
+    "name": "variance",
+    "params": [
+     "arr",
+     "biased"
+    ]
+   }
+  ],
+  "line": [
+   {
+    "name": "copy",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "delete",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_price",
+    "params": [
+     "v",
+     "x"
+    ]
+   },
+   {
+    "name": "get_x",
+    "params": []
+   },
+   {
+    "name": "get_x1",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_x2",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_y1",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_y2",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "new",
+    "params": []
+   },
+   {
+    "name": "set_color",
+    "params": [
+     "v",
+     "c"
+    ]
+   },
+   {
+    "name": "set_extend",
+    "params": [
+     "v",
+     "e"
+    ]
+   },
+   {
+    "name": "set_first_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_second_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_style",
+    "params": [
+     "v",
+     "s"
+    ]
+   },
+   {
+    "name": "set_width",
+    "params": [
+     "v",
+     "w"
+    ]
+   },
+   {
+    "name": "set_x1",
+    "params": [
+     "v",
+     "x"
+    ]
+   },
+   {
+    "name": "set_x2",
+    "params": [
+     "v",
+     "x"
+    ]
+   },
+   {
+    "name": "set_xloc",
+    "params": [
+     "v",
+     "x1",
+     "x2",
+     "xl"
+    ]
+   },
+   {
+    "name": "set_xy1",
+    "params": [
+     "v",
+     "x",
+     "y"
+    ]
+   },
+   {
+    "name": "set_xy2",
+    "params": [
+     "v",
+     "x",
+     "y"
+    ]
+   },
+   {
+    "name": "set_y1",
+    "params": [
+     "v",
+     "y"
+    ]
+   },
+   {
+    "name": "set_y2",
+    "params": [
+     "v",
+     "y"
+    ]
+   }
+  ],
+  "box": [
+   {
+    "name": "copy",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "delete",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_bottom",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_left",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_right",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_top",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "new",
+    "params": []
+   },
+   {
+    "name": "set_bgcolor",
+    "params": [
+     "v",
+     "c"
+    ]
+   },
+   {
+    "name": "set_border_color",
+    "params": [
+     "v",
+     "c"
+    ]
+   },
+   {
+    "name": "set_border_style",
+    "params": [
+     "v",
+     "s"
+    ]
+   },
+   {
+    "name": "set_border_width",
+    "params": [
+     "v",
+     "w"
+    ]
+   },
+   {
+    "name": "set_bottom",
+    "params": [
+     "v",
+     "b"
+    ]
+   },
+   {
+    "name": "set_bottom_right_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_extend",
+    "params": [
+     "v",
+     "e"
+    ]
+   },
+   {
+    "name": "set_first_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_left",
+    "params": [
+     "v",
+     "l"
+    ]
+   },
+   {
+    "name": "set_lefttop",
+    "params": [
+     "v",
+     "l",
+     "t"
+    ]
+   },
+   {
+    "name": "set_right",
+    "params": [
+     "v",
+     "r"
+    ]
+   },
+   {
+    "name": "set_rightbottom",
+    "params": [
+     "v",
+     "r",
+     "b"
+    ]
+   },
+   {
+    "name": "set_second_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_text",
+    "params": [
+     "v",
+     "t"
+    ]
+   },
+   {
+    "name": "set_text_color",
+    "params": [
+     "v",
+     "c"
+    ]
+   },
+   {
+    "name": "set_text_font_family",
+    "params": [
+     "v",
+     "f"
+    ]
+   },
+   {
+    "name": "set_text_formatting",
+    "params": [
+     "v",
+     "f"
+    ]
+   },
+   {
+    "name": "set_text_halign",
+    "params": [
+     "v",
+     "h"
+    ]
+   },
+   {
+    "name": "set_text_size",
+    "params": [
+     "v",
+     "s"
+    ]
+   },
+   {
+    "name": "set_text_valign",
+    "params": [
+     "v",
+     "h"
+    ]
+   },
+   {
+    "name": "set_text_wrap",
+    "params": [
+     "v",
+     "w"
+    ]
+   },
+   {
+    "name": "set_top",
+    "params": [
+     "v",
+     "t"
+    ]
+   },
+   {
+    "name": "set_top_left_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_xloc",
+    "params": [
+     "v",
+     "l",
+     "r",
+     "xl"
+    ]
+   }
+  ],
+  "label": [
+   {
+    "name": "copy",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "delete",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_text",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_x",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "get_y",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "new",
+    "params": []
+   },
+   {
+    "name": "set_color",
+    "params": [
+     "v",
+     "c"
+    ]
+   },
+   {
+    "name": "set_point",
+    "params": [
+     "v",
+     "p"
+    ]
+   },
+   {
+    "name": "set_size",
+    "params": [
+     "v",
+     "s"
+    ]
+   },
+   {
+    "name": "set_style",
+    "params": [
+     "v",
+     "s"
+    ]
+   },
+   {
+    "name": "set_text",
+    "params": [
+     "v",
+     "t"
+    ]
+   },
+   {
+    "name": "set_text_font_family",
+    "params": [
+     "v",
+     "f"
+    ]
+   },
+   {
+    "name": "set_text_formatting",
+    "params": [
+     "v",
+     "f"
+    ]
+   },
+   {
+    "name": "set_textalign",
+    "params": [
+     "v",
+     "a"
+    ]
+   },
+   {
+    "name": "set_textcolor",
+    "params": [
+     "v",
+     "c"
+    ]
+   },
+   {
+    "name": "set_tooltip",
+    "params": [
+     "v",
+     "t"
+    ]
+   },
+   {
+    "name": "set_x",
+    "params": [
+     "v",
+     "x"
+    ]
+   },
+   {
+    "name": "set_xloc",
+    "params": [
+     "v",
+     "x",
+     "xl"
+    ]
+   },
+   {
+    "name": "set_xy",
+    "params": [
+     "v",
+     "x",
+     "y"
+    ]
+   },
+   {
+    "name": "set_y",
+    "params": [
+     "v",
+     "y"
+    ]
+   },
+   {
+    "name": "set_yloc",
+    "params": [
+     "v",
+     "yl"
+    ]
+   }
+  ],
+  "table": [
+   {
+    "name": "cell",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "clear",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "delete",
+    "params": [
+     "v"
+    ]
+   },
+   {
+    "name": "merge_cells",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "new",
+    "params": []
+   },
+   {
+    "name": "set_bgcolor",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "set_border_color",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "set_border_width",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "set_frame_color",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "set_frame_width",
+    "params": [
+     "self",
+     "rest"
+    ]
+   },
+   {
+    "name": "set_position",
+    "params": [
+     "v",
+     "pos"
+    ]
+   }
+  ],
+  "matrix": [
+   {
+    "name": "add_col",
+    "params": [
+     "m",
+     "c"
+    ]
+   },
+   {
+    "name": "add_row",
+    "params": [
+     "m",
+     "r"
+    ]
+   },
+   {
+    "name": "avg",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "columns",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "copy",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "fill",
+    "params": [
+     "m",
+     "v",
+     "r0",
+     "c0",
+     "r1",
+     "c1"
+    ]
+   },
+   {
+    "name": "get",
+    "params": [
+     "m",
+     "r",
+     "c"
+    ]
+   },
+   {
+    "name": "max",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "min",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "new",
+    "params": [
+     "rows",
+     "cols",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_bool",
+    "params": [
+     "rows",
+     "cols",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_float",
+    "params": [
+     "rows",
+     "cols",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_int",
+    "params": [
+     "rows",
+     "cols",
+     "initial"
+    ]
+   },
+   {
+    "name": "new_string",
+    "params": [
+     "rows",
+     "cols",
+     "initial"
+    ]
+   },
+   {
+    "name": "remove_col",
+    "params": [
+     "m",
+     "c"
+    ]
+   },
+   {
+    "name": "remove_row",
+    "params": [
+     "m",
+     "r"
+    ]
+   },
+   {
+    "name": "reshape",
+    "params": [
+     "m",
+     "nr",
+     "nc"
+    ]
+   },
+   {
+    "name": "rows",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "set",
+    "params": [
+     "m",
+     "r",
+     "c",
+     "v"
+    ]
+   },
+   {
+    "name": "sort",
+    "params": [
+     "m",
+     "col",
+     "order"
+    ]
+   },
+   {
+    "name": "submatrix",
+    "params": [
+     "m",
+     "fr",
+     "fc",
+     "tr",
+     "tc"
+    ]
+   },
+   {
+    "name": "sum",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "transpose",
+    "params": [
+     "m"
+    ]
+   }
+  ],
+  "map": [
+   {
+    "name": "clear",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "contains",
+    "params": [
+     "m",
+     "k"
+    ]
+   },
+   {
+    "name": "copy",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "get",
+    "params": [
+     "m",
+     "k"
+    ]
+   },
+   {
+    "name": "keys",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "new",
+    "params": []
+   },
+   {
+    "name": "put",
+    "params": [
+     "m",
+     "k",
+     "v"
+    ]
+   },
+   {
+    "name": "remove",
+    "params": [
+     "m",
+     "k"
+    ]
+   },
+   {
+    "name": "size",
+    "params": [
+     "m"
+    ]
+   },
+   {
+    "name": "values",
+    "params": [
+     "m"
+    ]
+   }
+  ],
+  "ticker": [
+   {
+    "name": "heikinashi",
+    "params": [
+     "sym"
+    ]
+   },
+   {
+    "name": "kagi",
+    "params": [
+     "sym",
+     "tf",
+     "rev"
+    ]
+   },
+   {
+    "name": "linebreak",
+    "params": [
+     "sym",
+     "tf",
+     "n"
+    ]
+   },
+   {
+    "name": "new",
+    "params": [
+     "prefix",
+     "ticker",
+     "session",
+     "sessionRegular",
+     "adjustment"
+    ]
+   },
+   {
+    "name": "pointfigure",
+    "params": [
+     "sym",
+     "tf",
+     "box",
+     "rev"
+    ]
+   },
+   {
+    "name": "renko",
+    "params": [
+     "sym",
+     "tf",
+     "brick"
+    ]
+   }
+  ],
+  "session": [
+   {
+    "name": "isfirstbar",
+    "params": []
+   },
+   {
+    "name": "isfirstbar_regular",
+    "params": []
+   },
+   {
+    "name": "islastbar",
+    "params": []
+   },
+   {
+    "name": "islastbar_regular",
+    "params": []
+   },
+   {
+    "name": "ismarket",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "ispostmarket",
+    "params": [
+     "args"
+    ]
+   },
+   {
+    "name": "ispremarket",
+    "params": [
+     "args"
+    ]
+   }
+  ],
+  "strategy": [
+   {
+    "name": "cancel",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "cancel_all",
+    "params": []
+   },
+   {
+    "name": "close",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "close_all",
+    "params": []
+   },
+   {
+    "name": "convert_to_account",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "convert_to_symbol",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "entry",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "exit",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "order",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "risk.allow_entry_in",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "risk.max_cons_loss_days",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "risk.max_drawdown",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "risk.max_intraday_filled_orders",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "risk.max_intraday_loss",
+    "params": [
+     "positional"
+    ]
+   },
+   {
+    "name": "risk.max_position_size",
+    "params": [
+     "positional"
+    ]
+   }
+  ],
+  "request": [
+   {
+    "name": "currency_rate",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "dividends",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "earnings",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "economic",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "financial",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "footprint",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "quandl",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "security",
+    "params": []
+   },
+   {
+    "name": "security_lower_tf",
+    "params": []
+   },
+   {
+    "name": "seed",
+    "params": [
+     "a"
+    ]
+   },
+   {
+    "name": "splits",
+    "params": [
+     "a"
+    ]
+   }
+  ],
+  "chart": [
+   {
+    "name": "new",
+    "params": []
+   },
+   {
+    "name": "point.copy",
+    "params": [
+     "p"
+    ]
+   },
+   {
+    "name": "point.from_index",
+    "params": [
+     "idx",
+     "price"
+    ]
+   },
+   {
+    "name": "point.from_time",
+    "params": [
+     "t",
+     "price"
+    ]
+   },
+   {
+    "name": "point.new",
+    "params": [
+     "timeV",
+     "indexV",
+     "priceV"
+    ]
+   },
+   {
+    "name": "point.now",
+    "params": [
+     "price"
+    ]
+   }
+  ]
+ },
+ "bare": [
+  "plot",
+  "plotshape",
+  "plotchar",
+  "plotcandle",
+  "plotbar",
+  "plotarrow",
+  "hline",
+  "fill",
+  "bgcolor",
+  "barcolor",
+  "alertcondition",
+  "alert",
+  "input",
+  "input.int",
+  "input.float",
+  "input.bool",
+  "input.string",
+  "input.color",
+  "input.source",
+  "input.timeframe",
+  "input.symbol",
+  "input.session",
+  "indicator",
+  "strategy",
+  "library",
+  "max_bars_back",
+  "time",
+  "na",
+  "nz",
+  "fixnan",
+  "tostring",
+  "tonumber",
+  "timeframe.in_seconds",
+  "timeframe.period",
+  "timeframe.multiplier",
+  "timeframe.isintraday"
+ ]
+}

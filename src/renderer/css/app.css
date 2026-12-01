@@ -2550,3 +2550,43 @@ body.theme-light .obj-row.multi { background: rgba(41, 98, 255, .12); }
 .obj-gacts { margin-left: auto; display: flex; gap: 1px; }
 .obj-group .obj-gact { opacity: 0; }
 .obj-group:hover .obj-gact { opacity: 1; }
+
+/* ---------- Pine completion popup + signature hint (ROUND328 / P6-01, P6-02) ----------
+   `pn-` and `pe-sig-` prefixes: the ROUND320/325 lesson is that a short generic
+   name silently restyles another panel. The popup is a body-level element because
+   the editor's own stacking context would clip it. */
+.pn-pop {
+  position: fixed; z-index: 1200; min-width: 200px; max-width: 360px;
+  max-height: 220px; overflow-y: auto;
+  background: var(--panel, #1b1b1b); color: var(--text, #d1d4dc);
+  border: 1px solid var(--border2, #3a3a3a); border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px; line-height: 1.5; padding: 3px;
+}
+.pn-pop.hidden { display: none; }
+.pn-pop-row {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 2px 7px; border-radius: 4px; cursor: pointer; white-space: nowrap;
+}
+.pn-pop-row.on { background: rgba(41, 98, 255, .28); color: #fff; }
+.pn-pop-name { flex: 0 0 auto; font-weight: 600; }
+.pn-pop-sig { flex: 1 1 auto; color: var(--text-dim, #787b86); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.pn-pop-row.on .pn-pop-sig { color: rgba(255, 255, 255, .75); }
+.pn-pop-tag { flex: 0 0 auto; font-size: 9px; color: var(--text-dim, #787b86); text-transform: uppercase; letter-spacing: .04em; }
+.pn-kind-var .pn-pop-name { color: #d1a300; }
+.pn-kind-ns .pn-pop-name { color: #089981; }
+
+/* the signature hint sits above the status line, one line tall */
+.pe-sig {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0;
+  padding: 2px 10px; font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px; color: var(--text-dim, #787b86);
+  border-top: 1px solid var(--border, #2a2a2a);
+  background: var(--bg, #0f0f0f);
+}
+.pe-sig.hidden { display: none; }
+.pe-sig-name { color: var(--text, #d1d4dc); font-weight: 600; }
+.pe-sig-param { padding: 0 2px; border-radius: 3px; }
+.pe-sig-param.on { background: rgba(41, 98, 255, .3); color: #fff; font-weight: 600; }
+.pe-sig-comma, .pe-sig-close { color: var(--text-dim, #787b86); }

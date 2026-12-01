@@ -158,6 +158,7 @@ const PANEL_SUITES = [
   'e2e_round325_equity_curve.py',       /* P5-02 */
   'e2e_round326_share_report.py',       /* P5-03 */
   'e2e_round327_strategy_compare.py',   /* P5-04 */
+  'e2e_round328_pine_complete.py',      /* P6-01/02 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];

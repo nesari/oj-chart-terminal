@@ -365,6 +365,29 @@ function num(s) {
   ok(/trades: 0/.test(cmpSrc), 'a trade count has no better direction');
   ok(/kind: 'n\/a'/.test(cmpSrc), 'an undefined value is reported as n/a, not a tie');
 
+  /* ROUND328 (roadmap P6-01/P6-02): the completion index is GENERATED and must not
+     drift from the engine, and the popup must stay out of prose. Both are one-line
+     regressions that no UI check would notice. */
+  const symSrc = read('src/core/pine/symbols.js');
+  ok(/function \(/.test(symSrc) && /method shorthand/.test(symSrc),
+    'the parameter parser handles BOTH declaration styles');
+  ok(/'none'/.test(symSrc), 'the context parser can say "not a completion position"');
+  /* the generated index is a real artefact with real content */
+  let idxJson = null;
+  try { idxJson = JSON.parse(read('src/renderer/js/panels/pine-symbols.json')); } catch (e) { idxJson = null; }
+  ok(!!idxJson && idxJson.total > 300, 'the generated symbol index is present and populated',
+    idxJson && idxJson.total);
+  ok(!!idxJson && !!idxJson.namespaces.ta && idxJson.namespaces.ta.length > 20,
+    'and it covers the ta namespace');
+  ok(!!idxJson && /gen-pine-symbols/.test(String(idxJson.generated || '')),
+    'and it records the generator that produced it', idxJson && idxJson.generated);
+  /* the editor wires the popup to the real keys */
+  const edSrc = read('src/renderer/js/panels/pine-editor.js');
+  ok(/PineComplete\.accept\(\)/.test(edSrc), 'Tab/Enter accept the popup item');
+  ok(/code: 'Space'/.test(edSrc) || /ctrlKey && e\.code === 'Space'/.test(edSrc),
+    'Ctrl+Space opens the popup manually');
+  ok(/paintSignature/.test(edSrc), 'the editor paints the signature line');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
