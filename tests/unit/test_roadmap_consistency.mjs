@@ -399,6 +399,16 @@ function num(s) {
   ok(/PineVersions\.push\(/.test(edSrc), 'the editor snapshots on save');
   ok(/PineVersions\.remove\(/.test(edSrc), 'deleting a script drops its history');
 
+  /* ROUND330 (roadmap P6-04): the profiler judges THROUGHPUT, not raw time — a long
+     chart must not be blamed for having history loaded. And one sample is not a
+     verdict. */
+  const profSrc = read('src/renderer/js/panels/pine-profile.js');
+  ok(/SLOW_BARS_PER_SEC/.test(profSrc) && /barsPerSec < SLOW_BARS_PER_SEC/.test(profSrc),
+    'the slow flag considers throughput, not just the pass duration');
+  ok(/samples \|\| 0\) < 2/.test(profSrc), 'a single sample is not a verdict');
+  ok(/rank\(rows\)/.test(profSrc), 'the panel ranks the worst script first');
+  ok(/Profile\.record\(/.test(edSrc), 'the editor feeds the profiler from real runs');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

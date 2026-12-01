@@ -28,6 +28,7 @@ import { contextAt } from '../../../core/pine/symbols.js';
    review rather than fetched at runtime. */
 import SYMBOL_JSON from './pine-symbols.json' with { type: 'json' };
 import { PineVersions } from './pine-versions.js';   /* ROUND329: version history */
+import { Profile } from './pine-profile.js';         /* ROUND330: light profiler */
 
 const HEIGHT_KEY = 'mt5_pine_height';
 const OPEN_KEY = 'mt5_pine_open';
@@ -178,6 +179,15 @@ function buildPanel() {
         <textarea class="pe-ta" id="pe-ta" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
       </div>
     </div>
+    <!-- ROUND330 (P6-04): a light profiler strip. Collapsed by default: it is a
+         diagnostic, not something to read while writing code. -->
+    <div class="pe-prof" id="pe-prof">
+      <button class="pe-prof-toggle" id="pe-prof-toggle" type="button">
+        <span class="pe-prof-ico">▸</span><span>Profiler</span>
+        <span class="pe-prof-sum" id="pe-prof-sum"></span>
+      </button>
+      <div class="pe-prof-body hidden" id="pe-prof-body"></div>
+    </div>
     <div class="pe-status" id="pe-status">Ready — pick a script, edit, then “Add to chart”.</div>
     <!-- ROUND328 (P6-02): the signature hint for the call the caret is inside. -->
     <div class="pe-sig hidden" id="pe-sig"></div>`;
@@ -191,6 +201,10 @@ function buildPanel() {
     ta: panel.querySelector('#pe-ta'),
     status: panel.querySelector('#pe-status'),
     sig: panel.querySelector('#pe-sig'),
+    prof: panel.querySelector('#pe-prof'),
+    profSum: panel.querySelector('#pe-prof-sum'),
+    profBody: panel.querySelector('#pe-prof-body'),
+    profToggle: panel.querySelector('#pe-prof-toggle'),
     sel: panel.querySelector('#pe-script-sel'),
   };
   PineComplete.attach(els.ta);
@@ -260,6 +274,19 @@ function buildPanel() {
   /* ROUND329 (P6-03): version history. The dialog lists the snapshots of the CURRENT
      script and diffs a chosen one against what is in the editor now. */
   panel.querySelector('#pe-versions').addEventListener('click', () => openVersions());
+  /* ROUND330 (P6-04): the profiler expands on demand and samples on a timer while
+     open — a timer that runs always would time the app, not the user's question. */
+  panel.querySelector('#pe-prof-toggle').addEventListener('click', () => {
+    const body = els.profBody;
+    const open = body.classList.contains('hidden');
+    body.classList.toggle('hidden', !open);
+    const ico = els.profToggle.querySelector('.pe-prof-ico');
+    if (ico) ico.textContent = open ? '▾' : '▸';
+    /* paint AFTER the toggle: `paintProfile` returns early while the body is hidden,
+       so sampling-then-painting in the old order left the list empty until the next
+       timer tick — the panel showed "no rows" for a second on every open. */
+    if (open) { paintProfile(); startProfileTimer(); } else stopProfileTimer();
+  });
   els.sel.addEventListener('change', () => {
     saveScript(false);
     loadScript(els.sel.value);
@@ -551,7 +578,96 @@ function openVersions() {
   return back;
 }
 
-/** Draw (or hide) the signature line for the call the caret is inside. */
+/* ===================== ROUND330: the light profiler =====================
+   Samples every Pine instance on the pane from `PineUI.debug`, which already exposes
+   `lastRunMs`/`lastRunBars`. The DERIVED numbers (rate, slow flag, ranking) live in
+   pine-profile.js; this only reads and paints.
+
+   WHY IT ONLY SAMPLES NEW PASSES: `lastRunMs` is a single value that does not change
+   between passes, so a 1s timer would push the SAME sample twenty times a second and
+   the ring would be full of one number — a median of duplicates is not a median. */
+const _profStates = new Map();   // instKey -> raw state
+const _profSeen = new Map();     // instKey -> 'ms|bars' of the last recorded pass
+let _profTimer = null;
+
+function profileKey(st, i) {
+  const inst = st && st.rt && st.rt.meta ? (st.rt.meta.title || '') : '';
+  return String(inst || ('inst' + i));
+}
+
+/** Read the instances once and record any NEW pass. Returns the view rows. */
+function sampleProfile() {
+  const pane = App.activePane || App.panes[0];
+  const rows = [];
+  if (!pane) return rows;
+  let states = [];
+  try { states = (PineUI.debug && PineUI.debug(pane)) || []; } catch (e) { states = []; }
+  states.forEach((st, i) => {
+    if (!st) return;
+    const key = profileKey(st, i) + '#' + i;
+    const ms = st.lastRunMs;
+    /* ROUND330: `debug()` exposes the RUN time and the TOTAL bar count (`bars`), not
+       `lastRunBars` — reading a field the API does not publish silently produced
+       zero rows in the panel. Use what the door actually provides, and fall back to
+       the pane's own count when the runtime has not reported one. */
+    const bars = st.lastRunBars || st.bars || 0;
+    if (ms == null || ms < 0 || !bars) return;
+    const sig = ms + '|' + bars;
+    if (_profSeen.get(key) !== sig) {
+      _profSeen.set(key, sig);
+      _profStates.set(key, Profile.record(_profStates.get(key) || Profile.init(), ms, bars, st.lastRunAt || Date.now()));
+    }
+    const v = Profile.view(_profStates.get(key));
+    rows.push(Object.assign({ name: key.replace(/#\d+$/, ''), key }, v));
+  });
+  return rows;
+}
+
+function paintProfile() {
+  if (!els.prof || !els.profBody) return;
+  const rows = Profile.rank(sampleProfile());
+  /* the summary line is visible while collapsed: the ONE number that matters */
+  const worst = rows.find((r) => r.slow) || rows[0];
+  if (els.profSum) {
+    els.profSum.textContent = !rows.length ? 'no runs yet'
+      : (worst.slow ? 'SLOW · ' + worst.note : worst.note) + (rows.length > 1 ? '  (+' + (rows.length - 1) + ')' : '');
+    els.profSum.classList.toggle('slow', !!rows.some((r) => r.slow));
+  }
+  if (els.profBody.classList.contains('hidden')) return;
+  U.clear(els.profBody);
+  if (!rows.length) {
+    const e = U.el('div', 'pe-prof-none', els.profBody);
+    e.textContent = 'No Pine script has run on this chart yet.';
+    return;
+  }
+  const head = U.el('div', 'pe-prof-row pe-prof-h', els.profBody);
+  for (const h of ['Script', 'Last', 'Bars', 'Throughput', 'Median', 'Runs']) {
+    U.el('span', '', head).textContent = h;
+  }
+  for (const r of rows) {
+    const row = U.el('div', 'pe-prof-row' + (r.slow ? ' pe-prof-slow' : ''), els.profBody);
+    row.dataset.pk = r.key;
+    U.el('span', 'pe-prof-name', row).textContent = r.name;
+    U.el('span', '', row).textContent = r.last == null ? '—' : (r.last + ' ms');
+    U.el('span', '', row).textContent = String(r.lastBars || 0);
+    U.el('span', '', row).textContent = r.barsPerSec ? (r.barsPerSec >= 1000
+      ? (Math.round(r.barsPerSec / 100) / 10) + 'k/s' : r.barsPerSec + '/s') : '—';
+    U.el('span', '', row).textContent = r.median + ' ms';
+    U.el('span', '', row).textContent = String(r.runs);
+  }
+}
+
+function startProfileTimer() {
+  stopProfileTimer();
+  _profTimer = setInterval(() => { try { paintProfile(); } catch (e) {} }, 1000);
+}
+
+function stopProfileTimer() {
+  if (_profTimer) clearInterval(_profTimer);
+  _profTimer = null;
+}
+
+/** Paint (or hide) the signature line for the call the caret is inside. */
 function paintSignature() {
   const el = els.sig;
   if (!el) return;
@@ -695,5 +811,14 @@ PineEditor.openVersions = function () { try { return openVersions(); } catch (e)
 PineEditor.versionCount = function () {
   if (!current) return 0;
   try { return PineVersions.list(current.id, U).length; } catch (e) { return 0; }
+};
+/* ROUND330 (P6-04): the profiler's read/paint entry points, for the panel toggle and
+   for the E2E (which drives a real run and then reads the row). */
+PineEditor.profile = function () {
+  try { paintProfile(); return sampleProfile(); } catch (e) { return []; }
+};
+PineEditor.profileSummary = function () {
+  try { paintProfile(); } catch (e) {}
+  return els && els.profSum ? els.profSum.textContent : '';
 };
 export { PineEditor };

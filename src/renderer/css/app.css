@@ -2662,3 +2662,31 @@ body.theme-light .obj-row.multi { background: rgba(41, 98, 255, .12); }
   color: var(--text-dim, #787b86); font-style: italic; padding: 2px 0 2px 46px;
   background: rgba(120, 123, 134, .08); font-size: 10.5px;
 }
+
+/* ---------- Pine profiler strip (ROUND330 / P6-04) ----------
+   `pe-prof-` prefix. Collapsed to one line by default: it is a diagnostic, not
+   something to read while writing code, and the summary is the only number that
+   needs to be visible without expanding it. */
+.pe-prof { border-top: 1px solid var(--border, #2a2a2a); background: var(--bg, #0f0f0f); }
+.pe-prof-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 2px 10px; background: transparent; border: 0; cursor: pointer;
+  color: var(--text-dim, #787b86); font-family: inherit; font-size: 10.5px;
+  text-align: left;
+}
+.pe-prof-toggle:hover { color: var(--text, #d1d4dc); }
+.pe-prof-ico { flex: 0 0 auto; font-size: 9px; }
+.pe-prof-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pe-prof-sum.slow { color: var(--red, #f23645); font-weight: 600; }
+.pe-prof-body { padding: 2px 10px 6px; overflow-x: auto; }
+.pe-prof-none { color: var(--text-dim, #787b86); font-size: 11px; padding: 4px 0; }
+.pe-prof-row {
+  display: grid; grid-template-columns: minmax(110px, 1.4fr) 70px 60px 90px 70px 46px;
+  gap: 6px; padding: 2px 0; font-size: 11px;
+  font-variant-numeric: tabular-nums; color: var(--text, #d1d4dc);
+}
+.pe-prof-row > span:not(.pe-prof-name) { text-align: right; }
+.pe-prof-h { color: var(--text-dim, #787b86); font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; }
+.pe-prof-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-prof-slow { color: var(--red, #f23645); }
+.pe-prof-slow .pe-prof-name { font-weight: 600; }
