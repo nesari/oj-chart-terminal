@@ -409,6 +409,18 @@ function num(s) {
   ok(/rank\(rows\)/.test(profSrc), 'the panel ranks the worst script first');
   ok(/Profile\.record\(/.test(edSrc), 'the editor feeds the profiler from real runs');
 
+  /* ROUND331 (roadmap P6-05): the sample gallery. The central guarantee is that every
+     sample COMPILES — a broken starter teaches the user the app is broken. That is
+     proven in test_round331_pine_gallery (against the real compiler); here we pin the
+     shape so the count cannot silently drop. */
+  const galSrc = read('src/renderer/js/panels/pine-gallery.js');
+  const sampleCount = (galSrc.match(/^\s+id: 'gallery:/gm) || []).length;
+  ok(sampleCount === 12, 'the gallery ships twelve samples', sampleCount);
+  ok((galSrc.match(/group: 'Quick start'/g) || []).length >= 2
+    && (galSrc.match(/group: 'Strategy'/g) || []).length >= 2,
+  'and every group has content');
+  ok(/openGallery/.test(edSrc), 'the editor opens the gallery');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

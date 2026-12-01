@@ -29,6 +29,7 @@ import { contextAt } from '../../../core/pine/symbols.js';
 import SYMBOL_JSON from './pine-symbols.json' with { type: 'json' };
 import { PineVersions } from './pine-versions.js';   /* ROUND329: version history */
 import { Profile } from './pine-profile.js';         /* ROUND330: light profiler */
+import { PineGallery } from './pine-gallery.js';     /* ROUND331: sample gallery */
 
 const HEIGHT_KEY = 'mt5_pine_height';
 const OPEN_KEY = 'mt5_pine_open';
@@ -162,6 +163,7 @@ function buildPanel() {
         <select id="pe-script-sel" title="Saved scripts"></select>
       </div>
       <button class="pe-btn" id="pe-new" title="New script">${icon('plus')}</button>
+      <button class="pe-btn" id="pe-gallery" title="Sample gallery">${icon('toolbox')}</button>
       <button class="pe-btn" id="pe-rename" title="Rename script">${icon('gear')}</button>
       <button class="pe-btn" id="pe-save" title="Save (Ctrl+S)">${icon('doc')}</button>
       <button class="pe-btn" id="pe-import" title="Import .pine file">${icon('locate')}</button>
@@ -218,6 +220,9 @@ function buildPanel() {
     refreshSel(rec.id);
     loadScript(rec.id);
   });
+  /* ROUND331 (P6-05): the sample gallery. */
+  const galBtn = panel.querySelector('#pe-gallery');
+  if (galBtn) galBtn.addEventListener('click', () => openGallery());
   panel.querySelector('#pe-rename').addEventListener('click', async () => {
     if (!current) return;
     const name = await U.promptDialog('Rename script:', current.name);
@@ -578,6 +583,69 @@ function openVersions() {
   return back;
 }
 
+/* ===================== ROUND331: the sample gallery =====================
+   A grouped picker. Opening a sample creates a COPY in the user's script list, not a
+   shared record: editing a gallery item must never rewrite the sample everyone else
+   starts from, and the gallery is meant to be a starting point, not a library. */
+function openGallery() {
+  const back = U.el('div', 'peg-backdrop', document.body);
+  const dlg = U.el('div', 'peg-dlg', back);
+  const head = U.el('div', 'peg-head', dlg);
+  U.el('span', 'peg-title', head).textContent = 'Sample gallery';
+  U.el('span', 'peg-hint', head).textContent = 'Pick a starting point — it opens as a copy you own.';
+  const x = U.el('button', 'peg-x', head);
+  x.type = 'button'; x.textContent = '×'; x.title = 'Close (Esc)';
+  const close = () => { try { back.remove(); } catch (e) {} };
+  x.addEventListener('click', close);
+
+  const body = U.el('div', 'peg-body', dlg);
+  const nav = U.el('div', 'peg-nav', body);
+  const list = U.el('div', 'peg-list', body);
+
+  const paint = (group) => {
+    U.clear(list);
+    for (const s of PineGallery.ofGroup(group)) {
+      const card = U.el('div', 'peg-card', list);
+      const t = U.el('div', 'peg-card-t', card);
+      t.textContent = s.name;
+      const idea = U.el('div', 'peg-card-i', card);
+      idea.textContent = s.idea;
+      const use = U.el('button', 'mini-btn peg-use', card);
+      use.type = 'button';
+      use.textContent = 'Open';
+      use.addEventListener('click', () => {
+        const rec = PineScriptsStore.create(PineScriptsStore.uniqueName(s.name), s.source);
+        refreshSel(rec.id);
+        loadScript(rec.id);
+        close();
+        compileStatus(`<span class="pe-ok">Opened "${esc(s.name)}" as a copy you own</span>`, 'ok');
+      });
+    }
+  };
+
+  const counts = PineGallery.counts();
+  PineGallery.GROUPS.forEach((g, i) => {
+    const b = U.el('button', 'peg-tab' + (i === 0 ? ' on' : ''), nav);
+    b.type = 'button';
+    b.textContent = g + ' (' + (counts[g] || 0) + ')';
+    b.addEventListener('click', () => {
+      for (const o of nav.querySelectorAll('.peg-tab')) o.classList.remove('on');
+      b.classList.add('on');
+      paint(g);
+    });
+  });
+  paint(PineGallery.GROUPS[0]);
+
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  back.addEventListener('mousedown', (ev) => { if (ev.target === back) close(); });
+  const obs = new MutationObserver(() => {
+    if (!document.body.contains(back)) { document.removeEventListener('keydown', onKey, true); obs.disconnect(); }
+  });
+  obs.observe(document.body, { childList: true });
+  return back;
+}
+
 /* ===================== ROUND330: the light profiler =====================
    Samples every Pine instance on the pane from `PineUI.debug`, which already exposes
    `lastRunMs`/`lastRunBars`. The DERIVED numbers (rate, slow flag, ranking) live in
@@ -817,6 +885,7 @@ PineEditor.versionCount = function () {
 PineEditor.profile = function () {
   try { paintProfile(); return sampleProfile(); } catch (e) { return []; }
 };
+PineEditor.openGallery = function () { try { return openGallery(); } catch (e) { return null; } };
 PineEditor.profileSummary = function () {
   try { paintProfile(); } catch (e) {}
   return els && els.profSum ? els.profSum.textContent : '';

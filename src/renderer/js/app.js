@@ -56,6 +56,7 @@ import { Compare as TesterCompare } from './panels/tester-compare.js'; /* ROUND3
 import { PineComplete } from './panels/pine-complete.js'; /* ROUND328 */
 import { PineVersions } from './panels/pine-versions.js'; /* ROUND329 */
 import { Profile } from './panels/pine-profile.js'; /* ROUND330 */
+import { PineGallery } from './panels/pine-gallery.js'; /* ROUND331 */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -503,6 +504,7 @@ function boot() {
       PineComplete,
       PineVersions,
       Profile,
+      PineGallery,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

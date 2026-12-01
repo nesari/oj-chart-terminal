@@ -161,6 +161,7 @@ const PANEL_SUITES = [
   'e2e_round328_pine_complete.py',      /* P6-01/02 */
   'e2e_round329_pine_versions.py',      /* P6-03 */
   'e2e_round330_pine_profile.py',       /* P6-04 */
+  'e2e_round331_pine_gallery.py',       /* P6-05 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
