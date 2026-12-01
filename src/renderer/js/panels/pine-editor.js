@@ -27,6 +27,7 @@ import { contextAt } from '../../../core/pine/symbols.js';
    and needs no fetch (CSP: no remote origins), and so a stale file is visible in
    review rather than fetched at runtime. */
 import SYMBOL_JSON from './pine-symbols.json' with { type: 'json' };
+import { PineVersions } from './pine-versions.js';   /* ROUND329: version history */
 
 const HEIGHT_KEY = 'mt5_pine_height';
 const OPEN_KEY = 'mt5_pine_open';
@@ -164,6 +165,7 @@ function buildPanel() {
       <button class="pe-btn" id="pe-save" title="Save (Ctrl+S)">${icon('doc')}</button>
       <button class="pe-btn" id="pe-import" title="Import .pine file">${icon('locate')}</button>
       <button class="pe-btn" id="pe-export" title="Export .pine file">${icon('gotolive')}</button>
+      <button class="pe-btn" id="pe-versions" title="Version history and diff">${icon('sync')}<span class="pe-vbadge" id="pe-vbadge"></span></button>
       <button class="pe-btn pe-danger" id="pe-del" title="Delete script">${icon('trash')}</button>
       <span class="pe-flex"></span>
       <button class="pe-btn pe-primary" id="pe-add" title="Add to chart (Ctrl+Enter)">Add to chart</button>
@@ -216,6 +218,8 @@ function buildPanel() {
     if (!current) return;
     if (!confirm('Delete "' + current.name + '"? Instances on charts keep working but can no longer be edited.')) return;
     PineScriptsStore.remove(current.id);
+    /* ROUND329: a deleted script must not leave its history behind forever */
+    try { PineVersions.remove(current.id, U); } catch (e) {}
     current = null;
     refreshSel(null);
     const first = PineScriptsStore.all()[0];
@@ -253,6 +257,9 @@ function buildPanel() {
     }
   });
   panel.querySelector('#pe-add').addEventListener('click', () => addToChart());
+  /* ROUND329 (P6-03): version history. The dialog lists the snapshots of the CURRENT
+     script and diffs a chosen one against what is in the editor now. */
+  panel.querySelector('#pe-versions').addEventListener('click', () => openVersions());
   els.sel.addEventListener('change', () => {
     saveScript(false);
     loadScript(els.sel.value);
@@ -426,6 +433,124 @@ function liveNsFns() {
   } catch (e) { return null; }
 }
 
+/* ===================== ROUND329: version history + diff =====================
+   One dialog: the list of snapshots on the left, a line diff of the chosen one
+   against the CURRENT editor text on the right. "What changed since" is the only
+   question this feature has to answer. */
+
+/** The count badge on the history button — cheap proof there IS a history. */
+function refreshVersionBadge() {
+  const b = document.getElementById('pe-vbadge');
+  if (!b) return;
+  const n = current ? PineVersions.list(current.id, U).length : 0;
+  b.textContent = n ? String(n) : '';
+  b.classList.toggle('on', n > 0);
+}
+
+function fmtVerTime(at) {
+  try {
+    const d = new Date(Number(at) || 0);
+    const p = (n) => String(n).padStart(2, '0');
+    return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  } catch (e) { return '—'; }
+}
+
+function openVersions() {
+  if (!current) { compileStatus('No script selected.', 'error'); return; }
+  const scriptId = current.id;
+  const versions = PineVersions.list(scriptId, U);
+
+  const back = U.el('div', 'pev-backdrop', document.body);
+  const dlg = U.el('div', 'pev-dlg', back);
+  const head = U.el('div', 'pev-head', dlg);
+  U.el('span', 'pev-title', head).textContent = 'Version history — ' + current.name;
+  const x = U.el('button', 'pev-x', head);
+  x.type = 'button'; x.textContent = '×'; x.title = 'Close (Esc)';
+  const close = () => { try { back.remove(); } catch (e) {} };
+  x.addEventListener('click', close);
+
+  const body = U.el('div', 'pev-body', dlg);
+  const listCol = U.el('div', 'pev-list', body);
+  const diffCol = U.el('div', 'pev-diff', body);
+
+  if (!versions.length) {
+    const none = U.el('div', 'pev-none', listCol);
+    none.textContent = 'No earlier versions yet. Each save keeps the previous text (up to '
+      + PineVersions.MAX_VERSIONS + ').';
+  }
+
+  const showDiff = (ver, cmpSource, cmpLabel) => {
+    U.clear(diffCol);
+    const ops = PineVersions.diff(ver.source, cmpSource);
+    const st = PineVersions.diffStats(ops);
+    const bar = U.el('div', 'pev-bar', diffCol);
+    const t = U.el('span', '', bar);
+    t.textContent = fmtVerTime(ver.at) + '  →  ' + cmpLabel;
+    const add = U.el('span', 'pev-add', bar); add.textContent = '+' + st.add;
+    const del = U.el('span', 'pev-del', bar); del.textContent = '−' + st.del;
+    const restore = U.el('button', 'mini-btn', bar);
+    restore.type = 'button';
+    restore.textContent = 'Restore this version';
+    restore.title = 'Put this text into the editor (you can review it before saving)';
+    restore.addEventListener('click', () => {
+      /* restore into the EDITOR, not straight to disk: the user must see what they
+         are about to go back to, and a restore that silently overwrites the current
+         text would be a second way to lose work */
+      PineVersions.push(scriptId, els.ta.value, { name: current.name }, U);
+      els.ta.value = ver.source;
+      dirty = true;
+      syncEditor();
+      scheduleAutosave();
+      close();
+      U.toast && U.toast('Version restored into the editor', 'ok');
+    });
+
+    const rows = U.el('div', 'pev-rows', diffCol);
+    const shown = PineVersions.collapse(ops, 3);
+    for (const op of shown) {
+      if (op.t === 'gap') {
+        const g = U.el('div', 'pev-row pev-gap', rows);
+        g.textContent = '⋯ ' + op.n + ' unchanged line' + (op.n === 1 ? '' : 's');
+        continue;
+      }
+      const r = U.el('div', 'pev-row pev-' + op.t, rows);
+      const na = U.el('span', 'pev-n', r); na.textContent = op.a == null ? '' : String(op.a);
+      const nb = U.el('span', 'pev-n', r); nb.textContent = op.b == null ? '' : String(op.b);
+      const sign = U.el('span', 'pev-sign', r);
+      sign.textContent = op.t === 'add' ? '+' : (op.t === 'del' ? '−' : ' ');
+      const tx = U.el('span', 'pev-text', r);
+      tx.textContent = op.text;
+    }
+  };
+
+  versions.forEach((ver, i) => {
+    const row = U.el('button', 'pev-item', listCol);
+    row.type = 'button';
+    const t = U.el('span', 'pev-itime', row);
+    t.textContent = fmtVerTime(ver.at);
+    const l = U.el('span', 'pev-ilines', row);
+    l.textContent = ver.lines + ' lines';
+    row.addEventListener('click', () => {
+      for (const r of listCol.querySelectorAll('.pev-item.on')) r.classList.remove('on');
+      row.classList.add('on');
+      showDiff(ver, els.ta.value, 'current');
+    });
+    if (i === 0) {
+      row.classList.add('on');
+      showDiff(ver, els.ta.value, 'current');
+    }
+  });
+
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  back.addEventListener('mousedown', (ev) => { if (ev.target === back) close(); });
+  const obs = new MutationObserver(() => {
+    if (!document.body.contains(back)) { document.removeEventListener('keydown', onKey, true); obs.disconnect(); }
+  });
+  obs.observe(document.body, { childList: true });
+  return back;
+}
+
 /** Draw (or hide) the signature line for the call the caret is inside. */
 function paintSignature() {
   const el = els.sig;
@@ -465,11 +590,20 @@ function loadScript(id) {
   syncEditor();
   els.hl.scrollTop = 0; els.ta.scrollTop = 0;
   runCompile();
+  refreshVersionBadge();
 }
 
 function saveScript(explicit) {
   if (!current) return;
   if (!dirty && !explicit) return;
+  /* ROUND329 (P6-03): snapshot the PREVIOUS source before overwriting it. Recording
+     the new text instead would mean the version list never contains the state the
+     user just left — and that state is exactly what they come back for after a bad
+     edit. The push itself de-dupes, so an autosave with no change stores nothing. */
+  try {
+    const prev = current.source != null ? current.source : '';
+    if (prev !== els.ta.value) PineVersions.push(current.id, prev, { name: current.name }, U);
+  } catch (e) { Log.debug('pine', 'version snapshot failed', e) }
   PineScriptsStore.save(current.id, { source: els.ta.value });
   current = PineScriptsStore.get(current.id);
   dirty = false;
@@ -479,6 +613,7 @@ function saveScript(explicit) {
     const mine = (pane.pineScripts || []).filter((i) => i.scriptId === current.id);
     for (const inst of mine) PineUI.recomputePine(pane);
   }
+  refreshVersionBadge();
 }
 
 /* ============================ add to chart ============================ */
@@ -550,4 +685,15 @@ PineEditor.init = function () {
 };
 
 PineEditor.highlightLine = highlightLine; // tests
+
+/* ROUND329 (P6-03): introspection for the version-history gate — the CURRENT script
+   record (so the e2e can ask which id it is saving against) and the dialog opener. */
+PineEditor.currentScript = function () {
+  return current ? { id: current.id, name: current.name } : null;
+};
+PineEditor.openVersions = function () { try { return openVersions(); } catch (e) { return null; } };
+PineEditor.versionCount = function () {
+  if (!current) return 0;
+  try { return PineVersions.list(current.id, U).length; } catch (e) { return 0; }
+};
 export { PineEditor };

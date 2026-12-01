@@ -54,6 +54,7 @@ import { Report } from './panels/tester-report.js'; /* ROUND326 */
 import { ReportPng } from './panels/report-png.js';
 import { Compare as TesterCompare } from './panels/tester-compare.js'; /* ROUND327 */
 import { PineComplete } from './panels/pine-complete.js'; /* ROUND328 */
+import { PineVersions } from './panels/pine-versions.js'; /* ROUND329 */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -499,6 +500,7 @@ function boot() {
          chart-overlay Compare that already lives on this facade. */
       TesterCompare,
       PineComplete,
+      PineVersions,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

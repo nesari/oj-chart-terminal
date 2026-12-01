@@ -388,6 +388,17 @@ function num(s) {
     'Ctrl+Space opens the popup manually');
   ok(/paintSignature/.test(edSrc), 'the editor paints the signature line');
 
+  /* ROUND329 (roadmap P6-03): version history + diff. The store must de-dupe (an
+     autosave loop would otherwise evict the deliberate edits) and the diff must be
+     an LCS, not a line-by-line compare (which reports every line after an insertion
+     as changed). */
+  const verSrc = read('src/renderer/js/panels/pine-versions.js');
+  ok(/newest\.source === src/.test(verSrc), 'a version is only stored when the source changed');
+  ok(/lcs\[i \+ 1\]\[j\]/.test(verSrc), 'the diff is an LCS, not a positional compare');
+  ok(/MAX_VERSIONS = 50/.test(verSrc), 'the history is capped at 50');
+  ok(/PineVersions\.push\(/.test(edSrc), 'the editor snapshots on save');
+  ok(/PineVersions\.remove\(/.test(edSrc), 'deleting a script drops its history');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
