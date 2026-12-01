@@ -15,9 +15,13 @@ import { App } from '../../../core/state.js';
 import { TZ } from '../../../core/timezone.js';
 import { axisTimeTag } from '../drawing/tools.js';
 import { EmptyState, COPY } from '../ui/empty-state.js'; /* ROUND309: shared empty state */
+import { UI } from '../drawing/ui.js'; /* ROUND334: the alert toast */
 import {
   window as winE, weekWindow, tooltip as newsTooltip, SORTS,
 } from './news-filter.js'; /* ROUND333 (P7-02) */
+import {
+  plan as planE, due as dueE, message as messageE, next as nextE,
+} from './news-alerts.js'; /* ROUND334 (P7-03) */
 
 const IMPACTS = [['high', 'High'], ['med', 'Medium'], ['low', 'Low']];
 const CCYS = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'NZD', 'CHF', 'CNY'];
@@ -118,6 +122,70 @@ function activeSymbol() {
   const pane = App.activePane || (App.panes && App.panes[0]);
   return pane && pane.symbol ? pane.symbol : '';
 }
+
+/* ===================== ROUND334 (P7-03): event alerts =====================
+   "N minutes before a high-impact release". The PLAN/due/message logic lives in
+   `news-alerts.js` (pure, tested); this only runs the clock and speaks through the
+   app's existing notification path, so an event alert is delivered exactly like a
+   price alert (toast + OS notification + the sound the user configured). */
+const alertFired = new Set();
+
+function alertCfg() {
+  const c = News.cfg || {};
+  return {
+    on: c.alertOn === true,
+    impacts: { high: c.alertHigh !== false, med: c.alertMed === true, low: false },
+    leads: { high: c.alertLeadHigh || 15, med: c.alertLeadMed || 5, low: 0 },
+  };
+}
+
+function alertPlan() {
+  if (!News.loaded) return [];
+  return planE(News.items, alertCfg(), Math.floor(Date.now() / 1000));
+}
+
+/** One pass of the event-alert clock. */
+News.tickAlerts = function (nowMs) {
+  const now = Math.floor((nowMs == null ? Date.now() : nowMs) / 1000);
+  if (!News.cfg || News.cfg.alertOn !== true || !News.loaded) return null;
+  const p = alertPlan();
+  const res = dueE(p, alertFired, now);
+  /* expired alerts are recorded so the scan does not reconsider them forever */
+  for (const k of res.expired) alertFired.add(k);
+  for (const d of res.due) {
+    alertFired.add(d.key);
+    const msg = messageE(d, (sec) => fmtClock(evChart ? d.ev.time : sec));
+    /* the SAME delivery path a price alert uses: toast + OS notification + the
+       sound the user already configured. A second notification path would be a
+       second thing to keep in sync with the settings. */
+    if (typeof onNewsAlert === 'function') { try { onNewsAlert(d, msg); } catch (e) {} }
+  }
+  paintAlertBadge();
+  return res.due.length ? res : null;
+};
+
+/** The badge in the header: the next alert, so the feature is visible. */
+function paintAlertBadge() {
+  const el = document.getElementById('news-alert-next');
+  if (!el) return;
+  if (!News.cfg || News.cfg.alertOn !== true) { el.textContent = ''; el.classList.add('hidden'); return; }
+  const p = nextE(alertPlan(), alertFired, Math.floor(Date.now() / 1000));
+  el.classList.remove('hidden');
+  if (!p) { el.textContent = 'alert: nothing scheduled'; el.classList.remove('soon'); return; }
+  const mins = Math.max(0, Math.round((p.at - Math.floor(Date.now() / 1000)) / 60));
+  el.textContent = 'alert ' + p.lead + 'm: ' + p.ev.currency + ' ' + p.ev.name
+    + ' in ' + mins + 'm';
+  el.classList.toggle('soon', mins <= 5);
+}
+
+/** The hook the panel sets at init so this module needs no UI import. */
+let onNewsAlert = null;
+News.setAlertSink = function (fn) { onNewsAlert = typeof fn === 'function' ? fn : null; };
+
+/** Test seams. */
+News.alertFired = function () { return Array.from(alertFired); };
+News.clearAlertFired = function () { alertFired.clear(); };
+News.alertPlan = alertPlan;
 
 /* ---------- fetching ---------- */
 News.load = async function () {
@@ -518,6 +586,12 @@ News.init = function () {
     sort: SORTS.some((s) => s[0] === st.sort) ? st.sort : 'time',
     symOnly: st.symOnly === true,
     weekDelta: Number.isFinite(st.weekDelta) ? st.weekDelta : 0,
+    /* ROUND334 (roadmap P7-03): event alerts default OFF — an app that starts
+       announcing calendar events on first launch is an app people mute. */
+    alertOn: st.alertOn === true,
+    alertMed: st.alertMed === true,
+    alertLeadHigh: Number.isFinite(st.alertLeadHigh) ? st.alertLeadHigh : 15,
+    alertLeadMed: Number.isFinite(st.alertLeadMed) ? st.alertLeadMed : 5,
   };
   const on = document.getElementById('news-on');
   on.checked = !!News.cfg.on;
@@ -567,6 +641,35 @@ News.init = function () {
   };
   if (prevW) prevW.addEventListener('click', () => stepWeek(-1));
   if (nextW) nextW.addEventListener('click', () => stepWeek(1));
+  /* ROUND334 (roadmap P7-03): the event-alert controls. */
+  const aOn = document.getElementById('news-alert-on');
+  const aMed = document.getElementById('news-alert-med');
+  const aLead = document.getElementById('news-alert-lead');
+  if (aOn) {
+    aOn.checked = News.cfg.alertOn === true;
+    aOn.addEventListener('change', () => {
+      News.cfg.alertOn = aOn.checked;
+      save();
+      paintAlertBadge();
+      /* arming now must not replay alerts that already passed unnoticed */
+      if (!aOn.checked) alertFired.clear();
+    });
+  }
+  if (aMed) {
+    aMed.checked = News.cfg.alertMed === true;
+    aMed.addEventListener('change', () => {
+      News.cfg.alertMed = aMed.checked;
+      save(); paintAlertBadge();
+    });
+  }
+  if (aLead) {
+    aLead.value = String(News.cfg.alertLeadHigh || 15);
+    aLead.addEventListener('change', () => {
+      News.cfg.alertLeadHigh = Number(aLead.value) || 15;
+      News.cfg.alertLeadMed = Math.max(1, Math.round(News.cfg.alertLeadHigh / 3));
+      save(); paintAlertBadge();
+    });
+  }
   /* ROUND131: the vertical dashed news lines — a pure display preference of
      the chart view (the painter repaints every frame, so the lines appear /
      vanish on the next frame) */
@@ -605,6 +708,18 @@ News.init = function () {
   renderCount();
   News.load();
   setInterval(() => { try { News.load(); } catch (e) {} }, 5 * 60 * 1000);
+  /* ROUND334 (roadmap P7-03): the event-alert clock. Tick every 10s: a lead time is
+     measured in minutes, and a 1s timer would scan the calendar 60x more often for
+     no benefit. It runs whether or not the panel is visible — the whole point of an
+     alert is to reach a user who is looking at the CHART, not at this tab. */
+  setInterval(() => { try { News.tickAlerts(); } catch (e) {} }, 10000);
+  try {
+    News.setAlertSink((d, msg) => {
+      UI.toast('Event in ' + d.lead + ' min: ' + msg, 'warn');
+      try { window.electronAPI && window.electronAPI.notify('Event alert', msg); } catch (e) {}
+    });
+  } catch (e) {}
+  setTimeout(() => { try { paintAlertBadge(); } catch (e) {} }, 1500);
   /* ROUND 64: the broker offset was (re)measured — re-render the list so the
      row clocks/day headers follow the same live offset the chart does */
   if (App.feed) App.feed.onBrokerOff.push(() => { try { refresh(); } catch (e) {} });

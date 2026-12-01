@@ -59,6 +59,7 @@ import { Profile } from './panels/pine-profile.js'; /* ROUND330 */
 import { PineGallery } from './panels/pine-gallery.js'; /* ROUND331 */
 import * as TsFilter from './panels/ts-filter.js'; /* ROUND332 */
 import * as NewsFilter from './panels/news-filter.js'; /* ROUND333 */
+import * as NewsAlerts from './panels/news-alerts.js'; /* ROUND334 */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -509,6 +510,7 @@ function boot() {
       PineGallery,
       TsFilter,
       NewsFilter,
+      NewsAlerts,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

@@ -858,3 +858,17 @@ button.tst-chip.off i { background: var(--text-dim); }
   flex: 1 1 auto; text-align: center; font-size: 10.5px; color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- Event alerts in the calendar (ROUND334 / P7-03) ---------- */
+.nf-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.nf-alert-lead { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-dim); }
+.nf-alert-lead select {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+  color: var(--text); font-family: inherit; font-size: 10.5px; padding: 2px 4px; outline: 0;
+}
+.nf-alert-next {
+  padding: 3px 0 0; font-size: 10.5px; color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.nf-alert-next.hidden { display: none; }
+.nf-alert-next.soon { color: var(--yellow); font-weight: 600; }

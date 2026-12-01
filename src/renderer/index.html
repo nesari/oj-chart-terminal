@@ -362,6 +362,29 @@
                 <div class="nf-title">Currency</div>
                 <div class="nf-row" id="news-ccys"></div>
               </div>
+              <div class="nf-sec">
+                <div class="nf-title">Alert before high-impact events</div>
+                <!-- ROUND334 (roadmap P7-03): a LEAD TIME, not a stamp — the stamp is
+                     derived from the calendar on every refresh, so it cannot go stale. -->
+                <div class="nf-alert">
+                  <label class="nf-chip" title="Alert before high-impact releases">
+                    <input type="checkbox" id="news-alert-on"><span>On</span>
+                  </label>
+                  <label class="nf-chip" title="Also alert for medium-impact releases">
+                    <input type="checkbox" id="news-alert-med"><span>Medium</span>
+                  </label>
+                  <label class="nf-alert-lead"><span>Lead</span>
+                    <select id="news-alert-lead" title="Minutes before a high-impact release">
+                      <option value="5">5 min</option>
+                      <option value="10">10 min</option>
+                      <option value="15">15 min</option>
+                      <option value="30">30 min</option>
+                      <option value="60">60 min</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="news-alert-next" class="nf-alert-next hidden"></div>
+              </div>
             </div>
             <div id="news-list"></div>
           </div>

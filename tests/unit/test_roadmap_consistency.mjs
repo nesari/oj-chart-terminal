@@ -452,6 +452,15 @@ function num(s) {
   ok(!/function inDayRange/.test(newsSrc),
     'the old duplicate day-range rule is gone (one answer to "which week")');
 
+  /* ROUND334 (roadmap P7-03): event alerts. The trigger must be BEFORE the release
+     and the fired key must be stable across a calendar reload. */
+  const naSrc = read('src/renderer/js/panels/news-alerts.js');
+  ok(/Number\(ev\.time\) - lead \* 60/.test(naSrc), 'the alert fires BEFORE the release');
+  ok(/Math\.random/.test(naSrc) === false, 'the fired key is stable (no random, no position)');
+  ok(/GRACE_SEC/.test(naSrc), 'a missed alert has a grace window');
+  ok(/News\.tickAlerts/.test(newsSrc), 'the panel runs the alert clock');
+  ok(/alertOn === true/.test(newsSrc), 'event alerts default OFF');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a
