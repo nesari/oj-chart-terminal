@@ -1117,6 +1117,266 @@ plot(vwap + mult * sd, "Upper Band", color = #2962ff, linewidth = 1)
 plot(vwap - mult * sd, "Lower Band", color = #2962ff, linewidth = 1)
 `),
   },
+
+  /* ================ ROUND344 / phase 10, the auto tools ==================
+     TradingView ships these as INDICATORS, not as drawing tools: they follow the
+     swings themselves instead of asking the user to place three points. Building
+     them on the pivot detection that phase 9 already ships means one
+     implementation of "where is the last swing", used by every one of them.
+
+     The shared decision, and the bug it fixes: only an ALTERNATING pivot
+     advances the leg. Two highs in a row mean the low between them has not
+     confirmed; taking the second high makes the leg zero-length and every level
+     collapses onto one price. Every tool below uses the same tracker. */
+  {
+    type: 'autofib', id: 'builtin:autofib', label: 'Auto Fib Retracement', group: 'Trend', overlay: true,
+    params: { left: 'Swing Left', right: 'Swing Right' },
+    source: SRC(`
+//@version=6
+indicator("Auto Fib Retracement", overlay = true)
+left  = input.int(5, "Swing Left", minval = 1)
+right = input.int(5, "Swing Right", minval = 1)
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+
+// Only an ALTERNATING pivot advances the leg. Two highs in a row mean the low
+// between them has not confirmed yet, and taking the second one would make the
+// leg zero-length — every level would collapse onto a single price.
+var float p1 = na
+var float p2 = na
+var float p3 = na
+var int   b1 = na
+var int   b2 = na
+var int   b3 = na
+var int   lastDir = 0
+if not na(ph) and lastDir != 1
+    p1 := p2
+    p2 := p3
+    p3 := ph
+    b1 := b2
+    b2 := b3
+    b3 := bar_index - right
+    lastDir := 1
+if not na(pl) and lastDir != -1
+    p1 := p2
+    p2 := p3
+    p3 := pl
+    b1 := b2
+    b2 := b3
+    b3 := bar_index - right
+    lastDir := -1
+
+// The leg runs from the previous swing to the latest one; the retracement levels
+// are measured INSIDE that leg, so 0 is the leg end and 100 its start.
+rng = p3 - p2
+plot(p3, "0", color = color.new(#787b86, 0), linewidth = 1)
+plot(p2, "100", color = color.new(#787b86, 0), linewidth = 1)
+plot(p3 - rng * 0.236, "23.6", color = color.new(#2962ff, 0), linewidth = 1)
+plot(p3 - rng * 0.382, "38.2", color = color.new(#2962ff, 0), linewidth = 1)
+plot(p3 - rng * 0.5, "50", color = color.new(#2962ff, 0), linewidth = 1)
+plot(p3 - rng * 0.618, "61.8", color = color.new(#2962ff, 0), linewidth = 1)
+plot(p3 - rng * 0.786, "78.6", color = color.new(#2962ff, 0), linewidth = 1)
+`),
+  },
+  {
+    type: 'autofibext', id: 'builtin:autofibext', label: 'Auto Fib Extension', group: 'Trend', overlay: true,
+    params: { left: 'Swing Left', right: 'Swing Right' },
+    source: SRC(`
+//@version=6
+indicator("Auto Fib Extension", overlay = true)
+left  = input.int(5, "Swing Left", minval = 1)
+right = input.int(5, "Swing Right", minval = 1)
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var float p1 = na
+var float p2 = na
+var float p3 = na
+var int   lastDir = 0
+if not na(ph) and lastDir != 1
+    p1 := p2
+    p2 := p3
+    p3 := ph
+    lastDir := 1
+if not na(pl) and lastDir != -1
+    p1 := p2
+    p2 := p3
+    p3 := pl
+    lastDir := -1
+
+// Three alternating swings, OLDEST FIRST: cycle 1 = the impulse (A -> B) and
+// cycle 2 = the retracement (B -> C, so C is the newest pivot). The projections
+// extend from C by multiples of the impulse range.
+//
+// (The names matter: an early draft labelled the OLDEST pivot "C" and projected
+// from it, which drew the extension behind the price and made every level a
+// mirrored version of the right one.)
+imp = math.abs(p1 - p2)
+dir = math.sign(p2 - p1)
+plot(p1, "A", color = color.new(#787b86, 0), linewidth = 1)
+plot(p2, "B", color = color.new(#787b86, 0), linewidth = 1)
+plot(p3, "C", color = color.new(#ff9800, 0), linewidth = 1)
+plot(p3 + dir * imp * 1.272, "127.2", color = color.new(#2962ff, 0), linewidth = 1)
+plot(p3 + dir * imp * 1.618, "161.8", color = color.new(#2962ff, 0), linewidth = 1)
+plot(p3 + dir * imp * 2.618, "261.8", color = color.new(#2962ff, 0), linewidth = 1)
+`),
+  },
+  {
+    type: 'autopitchfork', id: 'builtin:autopitchfork', label: 'Auto Pitchfork', group: 'Trend', overlay: true,
+    params: { left: 'Swing Left', right: 'Swing Right', mode: 'Mode' },
+    source: SRC(`
+//@version=6
+indicator("Auto Pitchfork", overlay = true)
+left  = input.int(5, "Swing Left", minval = 1)
+right = input.int(5, "Swing Right", minval = 1)
+mode  = input.string("Standard", "Mode", options = ["Standard", "Schiff", "Modified Schiff"])
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var float p1 = na
+var float p2 = na
+var float p3 = na
+var int   b1 = na
+var int   b2 = na
+var int   b3 = na
+var int   lastDir = 0
+if not na(ph) and lastDir != 1
+    p1 := p2
+    p2 := p3
+    p3 := ph
+    b1 := b2
+    b2 := b3
+    b3 := bar_index - right
+    lastDir := 1
+if not na(pl) and lastDir != -1
+    p1 := p2
+    p2 := p3
+    p3 := pl
+    b1 := b2
+    b2 := b3
+    b3 := bar_index - right
+    lastDir := -1
+
+// A pitchfork is a SLOPE in price-per-BAR, so the median has to be computed in
+// (bar, price) space and then evaluated at the current bar. Subtracting prices
+// from prices produces a number with no units (an early draft plotted 27.55 on a
+// EURUSD chart).
+midP = (p2 + p3) / 2
+midB = (b2 + b3) / 2
+anchP = mode == "Schiff" ? midP : mode == "Modified Schiff" ? (p1 + midP) / 2 : p1
+anchB = mode == "Schiff" ? midB : mode == "Modified Schiff" ? (b1 + midB) / 2 : b1
+slope = (midP - anchP) / math.max(1, midB - anchB)
+plot(anchP + slope * (bar_index - anchB), "Median", color = color.new(#2962ff, 0), linewidth = 2)
+plot(p2 + slope * (bar_index - b2), "Upper", color = color.new(#26a69a, 0), linewidth = 1)
+plot(p3 + slope * (bar_index - b3), "Lower", color = color.new(#ef5350, 0), linewidth = 1)
+`),
+  },
+  {
+    type: 'autotrend', id: 'builtin:autotrend', label: 'Auto Trendlines', group: 'Trend', overlay: true,
+    params: { left: 'Swing Left', right: 'Swing Right' },
+    source: SRC(`
+//@version=6
+indicator("Auto Trendlines", overlay = true)
+left  = input.int(5, "Swing Left", minval = 1)
+right = input.int(5, "Swing Right", minval = 1)
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var float p1 = na
+var float p3 = na
+var int   b1 = na
+var int   b3 = na
+var int   lastDir = 0
+if not na(ph) and lastDir != 1
+    p1 := p3
+    p3 := ph
+    b1 := b3
+    b3 := bar_index - right
+    lastDir := 1
+if not na(pl) and lastDir != -1
+    p1 := p3
+    p3 := pl
+    b1 := b3
+    b3 := bar_index - right
+    lastDir := -1
+
+// The line joins the two most recent SAME-direction swings and is evaluated
+// forward, so it extends as new bars arrive instead of stopping at the pivot.
+slope = (p3 - p1) / math.max(1, b3 - b1)
+plot(p1 + slope * (bar_index - b1), "Trend", color = color.new(#2962ff, 0), linewidth = 2)
+plot(p3, "Last Swing", color = lastDir == 1 ? color.new(#ef5350, 0) : color.new(#26a69a, 0), linewidth = 1, style = plot.style_circles)
+`),
+  },
+  {
+    type: 'autogann', id: 'builtin:autogann', label: 'Auto Gann Fan', group: 'Trend', overlay: true,
+    params: { left: 'Swing Left', right: 'Swing Right' },
+    source: SRC(`
+//@version=6
+indicator("Auto Gann Fan", overlay = true)
+left  = input.int(5, "Swing Left", minval = 1)
+right = input.int(5, "Swing Right", minval = 1)
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var float p2 = na
+var float p3 = na
+var int   b3 = na
+var int   lastDir = 0
+if not na(ph) and lastDir != 1
+    p2 := p3
+    p3 := ph
+    b3 := bar_index - right
+    lastDir := 1
+if not na(pl) and lastDir != -1
+    p2 := p3
+    p3 := pl
+    b3 := bar_index - right
+    lastDir := -1
+
+// A Gann 1x1 is ONE PRICE UNIT PER BAR. A literal 1.0 per bar is a vertical line
+// on EURUSD and a flat one on an index, so the unit is the chart's own ATR per
+// bar — the same shape, at a scale the instrument can show.
+unit = ta.atr(14) / 14
+slope = math.sign(p3 - p2) * unit
+dx = bar_index - b3
+plot(p3 + slope * dx, "1x1", color = color.new(#2962ff, 0), linewidth = 2)
+plot(p3 + slope * 2 * dx, "2x1", color = color.new(#26a69a, 0), linewidth = 1)
+plot(p3 + slope * 0.5 * dx, "1x2", color = color.new(#ef5350, 0), linewidth = 1)
+`),
+  },
+  {
+    type: 'autochannel', id: 'builtin:autochannel', label: 'Auto Channel', group: 'Trend', overlay: true,
+    params: { left: 'Swing Left', right: 'Swing Right' },
+    source: SRC(`
+//@version=6
+indicator("Auto Channel", overlay = true)
+left  = input.int(5, "Swing Left", minval = 1)
+right = input.int(5, "Swing Right", minval = 1)
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var float p2 = na
+var float p3 = na
+var int   b2 = na
+var int   b3 = na
+var int   lastDir = 0
+if not na(ph) and lastDir != 1
+    p2 := p3
+    p3 := ph
+    b2 := b3
+    b3 := bar_index - right
+    lastDir := 1
+if not na(pl) and lastDir != -1
+    p2 := p3
+    p3 := pl
+    b2 := b3
+    b3 := bar_index - right
+    lastDir := -1
+
+// A parallel channel through the last two swings, offset by the swing range.
+slope = (p3 - p2) / math.max(1, b3 - b2)
+base = p3 + slope * (bar_index - b3)
+off = math.abs(p3 - p2)
+plot(base, "Median", color = color.new(#2962ff, 0), linewidth = 2)
+plot(base + off, "Upper", color = color.new(#26a69a, 0), linewidth = 1)
+plot(base - off, "Lower", color = color.new(#ef5350, 0), linewidth = 1)
+`),
+  },
   {
     type: 'volumeprofile', id: 'builtin:volumeprofile', label: 'Volume Profile (POC)', group: 'Volume', overlay: true,
     params: { length: 'Lookback', rows: 'Rows' },

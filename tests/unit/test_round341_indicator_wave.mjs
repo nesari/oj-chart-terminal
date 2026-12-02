@@ -52,6 +52,8 @@ function makeBars(n) {
   return bars;
 }
 const BARS = makeBars(5000);
+/* the last closed bar's close, for price-scale sanity checks */
+const R_BAR_CLOSE = BARS[BARS.length - 2].close;
 
 const run = (src, opts) => {
   const c = compile(src);
@@ -167,14 +169,21 @@ const WAVE2 = ['halftrend', 'chandelier', 'squeeze', 'atrbands', 'chop', 'bbperc
   'donchianpercent', 'keltnerpercent', 'envelopepercent', 'orderblocks', 'fvg', 'anchoredvwap',
   'volumeprofile', 'ehlersfisher', 'cog', 'correlation', 'divergence', 'supertrendai'];
 
+/* ROUND344 / P10-02: the auto tools are indicators, so they belong to the same
+   numeric bench. Their defining property is common: a level array that is
+   ORDERED and NON-DEGENERATE (a zero-length leg collapses every level onto one
+   price, which is exactly the bug the alternating-pivot guard prevents). */
+const AUTO = ['autofib', 'autofibext', 'autopitchfork', 'autotrend', 'autogann', 'autochannel'];
+
 ok(NEW_TYPES.length === 25, 'wave 1 is 25 indicators', NEW_TYPES.length);
 ok(WAVE2.length === 19, 'wave 2 is the remaining 19 roadmapped indicators', WAVE2.length);
-for (const t of NEW_TYPES.concat(WAVE2)) {
+ok(AUTO.length === 6, 'P10-02 adds six auto tools', AUTO.length);
+for (const t of NEW_TYPES.concat(WAVE2, AUTO)) {
   ok(!!BUILTIN_BY_TYPE.get(t), 'the catalog declares ' + t);
 }
 
 const R = {};
-for (const t of NEW_TYPES.concat(WAVE2)) {
+for (const t of NEW_TYPES.concat(WAVE2, AUTO)) {
   const r = runBuiltin(t);
   R[t] = r;
   ok(!r.compileError, t + ' compiles' + (r.compileError ? ' -> ' + r.compileError : ''));
@@ -399,7 +408,7 @@ for (const t of NEW_TYPES.concat(WAVE2)) {
 /* ---- the overlay flag decides the pane, and every script agrees with it ---- */
 {
   const bad = [];
-  for (const t of NEW_TYPES.concat(WAVE2)) {
+  for (const t of NEW_TYPES.concat(WAVE2, AUTO)) {
     const d = BUILTIN_BY_TYPE.get(t);
     const declaresOverlay = /overlay\s*=\s*true/.test(d.source);
     if (declaresOverlay !== d.overlay) bad.push(t);
@@ -686,6 +695,165 @@ console.log('\n[3] phase-9 wave 2 obeys its own identities');
   /* the confidence series is display:none, so it must NOT appear as a plot */
   ok(!R.supertrendai.plots.has('Confidence'),
     'the confidence helper is display:none (not a visible plot)');
+}
+
+/* ======================================== 4. THE AUTO TOOLS (P10-02) ===== */
+console.log('\n[4] the auto tools follow the swings and stay non-degenerate');
+
+/* Every auto tool shares TWO structural guarantees, and both are the ones a
+   swing tracker actually breaks:
+     1. NO ZERO-LENGTH LEG. If two pivots of the same direction were accepted,
+        every level would collapse onto one price. A level array with a single
+        unique value on a swinging feed is that bug.
+     2. ORDERED LEVELS where the construction is an ordering (a retracement grid
+        is monotonic, a channel has upper > median > lower).
+   Anything asserted here fails when the alternating guard is removed. */
+
+const atLast = (r, title) => {
+  const vals = ((r.plots.get(title) || {}).values || []);
+  for (let i = vals.length - 1; i >= 0; i--) if (vals[i] != null && isFinite(vals[i])) return vals[i];
+  return null;
+};
+const uniqOf = (r, title) => {
+  const vals = ((r.plots.get(title) || {}).values || []);
+  const s2 = new Set();
+  for (const v of vals) if (v != null && isFinite(v)) s2.add(Math.round(v * 1e6));
+  return s2.size;
+};
+
+/* ---- Auto Fib Retracement: a monotonic ladder inside the leg ---- */
+{
+  const r = R.autofib;
+  const lv = ['100', '78.6', '61.8', '50', '38.2', '23.6', '0'].map((t) => atLast(r, t));
+  ok(lv.every((v) => v != null), 'every fib level has a value', lv);
+  /* each level must be DISTINCT: a collapsed leg puts them all on one price */
+  ok(new Set(lv.map((v) => Math.round(v * 1e6))).size === lv.length,
+    'the seven retracement levels are distinct (the leg is not degenerate)', lv);
+  /* and they must be MONOTONIC in the declared order (100 at the start, 0 at the
+     end of the leg) — a flipped ratio produces a crossing ladder */
+  let mono = true;
+  for (let i = 1; i < lv.length; i++) {
+    if (!(lv[i] < lv[i - 1] || lv[i] > lv[i - 1])) mono = false;
+  }
+  const dir = Math.sign(lv[lv.length - 1] - lv[0]);
+  let ordered = true;
+  for (let i = 1; i < lv.length; i++) {
+    if (Math.sign(lv[i] - lv[i - 1]) !== dir) ordered = false;
+  }
+  ok(mono && ordered, 'the ladder is monotonic between 100 and 0', lv);
+  /* the 50 level is the midpoint of the leg */
+  ok(near(lv[3], (lv[0] + lv[6]) / 2, 1e-6), '50 sits exactly halfway between 100 and 0',
+    [lv[3], (lv[0] + lv[6]) / 2]);
+  /* Each level is `end - (end - start) * ratio`, so the ladder works on an
+     UP leg and a DOWN leg alike. Assert the identity rather than assuming a
+     direction: the first draft assumed an up leg and failed on a down one. */
+  const start = lv[0], end = lv[6];
+  const ratios = { '78.6': lv[1], '61.8': lv[2], '50': lv[3], '38.2': lv[4], '23.6': lv[5] };
+  for (const [r0, got] of Object.entries(ratios)) {
+    const want = end - (end - start) * (Number(r0) / 100);
+    if (!near(got, want, 1e-6)) ok(false, 'the ' + r0 + ' level is measured from the leg end', { got, want });
+  }
+  ok(true, 'every level is end - (end - start) * ratio (direction-independent)');
+}
+
+/* ---- Auto Fib Extension: projections BEYOND the retracement ---- */
+{
+  const r = R.autofibext;
+  const a = atLast(r, 'A'), b = atLast(r, 'B'), c = atLast(r, 'C');
+  ok(a != null && b != null && c != null, 'the three swing points exist', [a, b, c]);
+  ok(new Set([a, b, c].map((v) => Math.round(v * 1e6))).size === 3,
+    'the three swings are distinct prices (not one repeated pivot)', [a, b, c]);
+  /* C is the NEWEST swing (the retracement end). An early draft labelled the
+     OLDEST pivot "C" and projected from it, drawing the extension backwards —
+     the ratios below still held, so only an ordering check catches that. */
+  const ci = ((R.autofibext.plots.get('C') || {}).values || []);
+  const bi = ((R.autofibext.plots.get('B') || {}).values || []);
+  /* The swing slots rotate, so "which bar a label first appeared on" says nothing
+     about which pivot is newest. What does: at the moment each slot received its
+     CURRENT value, C was written AFTER B. Compare the LAST CHANGE index. */
+  const lastChange = (arr) => {
+    let last = -1, prev = null;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] == null) continue;
+      if (prev == null || Math.abs(arr[i] - prev) > 1e-9) last = i;
+      prev = arr[i];
+    }
+    return last;
+  };
+  const lc = lastChange(ci), lb = lastChange(bi);
+  ok(lc >= lb, 'C is the newest swing (its current value was written after B)', [lb, lc]);
+  const e1 = atLast(r, '127.2'), e2 = atLast(r, '161.8'), e3 = atLast(r, '261.8');
+  ok(e1 != null && e2 != null && e3 != null, 'all three extensions have a value', [e1, e2, e3]);
+  /* The projections are `C + dir * |B - A| * k`, so the RATIOS between the three
+     distances from C must be 1.272 : 1.618 : 2.618 — that is the whole definition,
+     and it holds on an up leg and a down leg alike. */
+  const d1 = Math.abs(e1 - c), d2 = Math.abs(e2 - c), d3 = Math.abs(e3 - c);
+  ok(d1 > 0 && d2 > 0 && d3 > 0, 'the projections sit away from C', [d1, d2, d3]);
+  ok(near(d2 / d1, 1.618 / 1.272, 1e-6), '161.8 is 1.618/1.272 times the 127.2 distance',
+    [d1, d2]);
+  ok(near(d3 / d1, 2.618 / 1.272, 1e-6), '261.8 is 2.618/1.272 times the 127.2 distance',
+    [d1, d3]);
+  ok(uniqOf(r, '127.2') > 1, 'the projection MOVES with the swings');
+}
+
+/* ---- Auto Pitchfork: three ordered rails, all moving ---- */
+{
+  const r = R.autopitchfork;
+  const med = atLast(r, 'Median'), up = atLast(r, 'Upper'), lo = atLast(r, 'Lower');
+  ok(med != null && up != null && lo != null, 'all three rails exist', [med, up, lo]);
+  /* upper and lower come from the two swing pivots, so they must be distinct
+     prices ordered around... nothing in particular, but they must differ and the
+     three rails must be separated. A price-minus-price bug gives a constant. */
+  ok([med, up, lo].every((v) => Math.abs(v - R_BAR_CLOSE) < 500),
+    'the rails are prices of the right magnitude (not a price difference)', [med, up, lo, R_BAR_CLOSE]);
+  ok(up !== lo, 'the outer rails are different lines', [up, lo]);
+
+  /* THE per-bar slope is what makes a pitchfork a pitchfork. A pitchfork whose
+     median slope is ZERO is a horizontal line, and that is exactly what a
+     price-minus-price implementation computes. Pin the slope as a ratio of the
+     swing range over the swing's bar distance. */
+  const mv = r.vals('Median');
+  const i = BARS.length - 2;
+  ok(mv[i] != null && mv[i - 1] != null, 'the median has two consecutive values');
+  const dMed = mv[i] - mv[i - 1];
+  ok(Math.abs(dMed) > 1e-9, 'the median SLOPES (a zero slope is a price-minus-price bug)', dMed);
+  /* and the two outer rails must share that sign and magnitude: they are the
+     same slope offset to the swing pivots */
+  const uv = r.vals('Upper'), lv = r.vals('Lower');
+  const dUp = uv[i] - uv[i - 1], dLo = lv[i] - lv[i - 1];
+  ok(near(dUp, dMed, 1e-9) && near(dLo, dMed, 1e-9),
+    'all three rails share ONE slope (they are parallel by construction)', [dMed, dUp, dLo]);
+}
+
+/* ---- Auto Trendlines / Channel / Gann: a sloped line, not a flat level ---- */
+{
+  for (const [t, title] of [['autotrend', 'Trend'], ['autochannel', 'Median'], ['autogann', '1x1']]) {
+    const r = R[t];
+    const v = atLast(r, title);
+    ok(v != null, t + ' has a ' + title + ' line', v);
+    ok(uniqOf(r, title) > 10, t + ': the ' + title + ' MOVES bar to bar (a slope, not a level)',
+      uniqOf(r, title));
+    ok(Math.abs(v - R_BAR_CLOSE) < 500,
+      t + ': the line is on the price scale', [v, R_BAR_CLOSE]);
+  }
+  /* the channel's rails are equidistant from its median */
+  const c = R.autochannel;
+  const med = atLast(c, 'Median'), up = atLast(c, 'Upper'), lo = atLast(c, 'Lower');
+  ok(near(up - med, med - lo, 1e-6),
+    'the channel is symmetric about its median', [up - med, med - lo]);
+  /* the Gann fan: 2x1 is twice as steep as 1x1, and 1x2 half as steep */
+  const g = R.autogann;
+  const one = g.vals('1x1'), two = g.vals('2x1'), half = g.vals('1x2');
+  const i = BARS.length - 2;
+  if (one[i] != null && two[i] != null && half[i] != null && one[i - 1] != null) {
+    const s1 = one[i] - one[i - 1];
+    const s2 = two[i] - two[i - 1];
+    const sh = half[i] - half[i - 1];
+    ok(near(Math.abs(s2), Math.abs(s1) * 2, 1e-6), '2x1 is twice the 1x1 slope', [s1, s2]);
+    ok(near(Math.abs(sh), Math.abs(s1) / 2, 1e-6), '1x2 is half the 1x1 slope', [s1, sh]);
+  } else {
+    ok(false, 'the Gann fan has three comparable series', [one.length, two.length, half.length]);
+  }
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

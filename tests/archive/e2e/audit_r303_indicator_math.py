@@ -984,10 +984,6 @@ def audit(kind, r):
         if ls is None or ss is None:
             bug(kind, 'missing Long/Short Stop', [ls, ss])
             return
-        if not (ls < ss):
-            bug(kind, 'the long stop is not below the short stop', [ls, ss])
-        else:
-            ok(kind, 'the long stop sits below the short stop')
         # longStop = HIGHEST(close,22) - 3*ATR and shortStop = LOWEST(close,22) + 3*ATR.
         # The two stops are NOT ordered in general: when the 22-bar range is
         # smaller than 6*ATR (a quiet market, which is exactly when a chandelier
@@ -1179,6 +1175,116 @@ def audit(kind, r):
             bug(kind, 'correlation outside -1..1', v)
         else:
             ok(kind, 'correlation is a coefficient (%.3f)' % v)
+
+    # -----------------------------------------------------------------------
+    # ROUND344 / roadmap P10-02 — the auto tools. They are INDICATORS here (the
+    # TradingView model), so they get the same numeric treatment as the catalog:
+    # an identity that a wrong number breaks.
+    # -----------------------------------------------------------------------
+    elif kind in ('autofib', 'autofibext', 'autopitchfork', 'autotrend', 'autogann', 'autochannel'):
+        # Every auto tool starts from the same swing tracker, and the failure it
+        # is built to avoid is a ZERO-LENGTH LEG: accepting two same-direction
+        # pivots collapses every level onto one price. So the shared invariant is
+        # that the tool's level set is DISTINCT and inside the chart envelope.
+        vals = [v for v in (L.values() if isinstance(L, dict) else []) if v is not None]
+        levels = [p['closedVal'] for p in r['plots'] if p.get('closedVal') is not None]
+        if not levels:
+            bug(kind, 'no level has a value on the closed bar', [p['title'] for p in r['plots']])
+            return
+        uniq = {round(v, 8) for v in levels}
+        if len(levels) > 1 and len(uniq) == 1:
+            bug(kind, 'every level collapsed onto ONE price (a zero-length leg)', levels[:6])
+        else:
+            ok(kind, '%d levels, %d distinct prices' % (len(levels), len(uniq)))
+        # a level is a PRICE: it must sit in the same order of magnitude as the
+        # chart. A price-minus-price bug yields a small number or a percent.
+        c = f['lastClose']
+        way = [v for v in levels if not (c * 0.5 <= v <= c * 2.0)]
+        if way:
+            bug(kind, 'a level is not a price (half-to-double the close)', way[:4])
+        else:
+            ok(kind, 'every level is on the price scale')
+        # A retracement LADDER is a step function: it holds between pivots and
+        # jumps when a new swing confirms, so "moves every bar" is false for it by
+        # construction (and flaked on four of five runs until this was fixed).
+        # A SLOPED tool (pitchfork / trend / gann / channel) must move every bar.
+        # Assert the property each family actually has.
+        # The collector ships `tail` (the last values) and `closedVal`, NOT the
+        # whole series — reading a `values` key it never sends is how this check
+        # "failed" on all six tools while they were correct.
+        STEPPED = {'autofib', 'autofibext'}
+        tail_moving = 0
+        for p in r['plots']:
+            tail = [v for v in (p.get('tail') or []) if v is not None]
+            if len(set(round(v, 8) for v in tail)) > 1:
+                tail_moving += 1
+        # every tool must have produced at least one DISTINCT level set, i.e. the
+        # tracker found swings (a never-firing tracker leaves every plotted price
+        # at the same value)
+        if kind in STEPPED:
+            if tail_moving == 0 and len(uniq) == 1:
+                bug(kind, 'the swing tracker never produced a level set', tail_moving)
+            else:
+                ok(kind, 'the ladder re-levels with confirmed swings (%d live)' % tail_moving)
+        elif tail_moving == 0:
+            bug(kind, 'a sloped tool is flat over the recent bars', tail_moving)
+        else:
+            ok(kind, '%d/%d rails slope with the bars' % (tail_moving, len(r['plots'])))
+
+        if kind == 'autofib':
+            # the retracement ladder: 50 is exactly the leg midpoint, and the
+            # documented fractions hold relative to the leg's own endpoints.
+            z = pl.get('0')
+            h = pl.get('100')
+            m = pl.get('50')
+            if not (z and h and m and z['closedVal'] is not None and h['closedVal'] is not None and m['closedVal'] is not None):
+                bug(kind, 'missing the 0/100/50 levels', list(pl))
+                return
+            start, end, mid = h['closedVal'], z['closedVal'], m['closedVal']
+            if abs(mid - (start + end) / 2) > max(1e-6, abs(start) * 1e-6):
+                bug(kind, '50 is not the leg midpoint', [mid, (start + end) / 2])
+            else:
+                ok(kind, 'the 50 level is the exact leg midpoint')
+            span = end - start
+            for name, ratio in (('23.6', 0.236), ('38.2', 0.382), ('61.8', 0.618), ('78.6', 0.786)):
+                p = pl.get(name)
+                if not p or p['closedVal'] is None:
+                    bug(kind, 'missing the ' + name + ' level', name)
+                    continue
+                want = end - span * ratio
+                if abs(p['closedVal'] - want) > max(1e-6, abs(span) * 1e-6):
+                    bug(kind, name + ' is not end - span*' + str(ratio), [p['closedVal'], want])
+                else:
+                    ok(kind, name + ' is measured from the leg end')
+
+        if kind == 'autochannel':
+            med, up, lo = L.get('Median'), L.get('Upper'), L.get('Lower')
+            if None not in (med, up, lo):
+                if abs((up - med) - (med - lo)) > max(1e-6, abs(up - med) * 1e-6):
+                    bug(kind, 'the channel is not symmetric about its median', [up - med, med - lo])
+                else:
+                    ok(kind, 'the channel is symmetric about its median')
+            else:
+                bug(kind, 'missing a channel rail', [med, up, lo])
+
+        if kind == 'autogann':
+            # 2x1 is exactly twice the 1x1 slope and 1x2 exactly half.
+            one, two, half = pl.get('1x1'), pl.get('2x1'), pl.get('1x2')
+            def slope_of(p):
+                t = [v for v in (p.get('tail') or []) if v is not None]
+                return (t[-1] - t[-2]) if len(t) >= 2 else None
+            s1, s2, sh = (slope_of(one) if one else None, slope_of(two) if two else None, slope_of(half) if half else None)
+            if None in (s1, s2, sh):
+                bug(kind, 'the Gann fan is missing a rail', [s1, s2, sh])
+            else:
+                if abs(s2 - 2 * s1) > max(1e-6, abs(s1) * 1e-6):
+                    bug(kind, '2x1 is not twice the 1x1 slope', [s1, s2])
+                else:
+                    ok(kind, '2x1 is twice the 1x1 slope')
+                if abs(sh - s1 / 2) > max(1e-6, abs(s1) * 1e-6):
+                    bug(kind, '1x2 is not half the 1x1 slope', [s1, sh])
+                else:
+                    ok(kind, '1x2 is half the 1x1 slope')
 
     elif kind == 'supertrendai':
         st, fast, slow = L.get('SuperTrend'), L.get('Fast MA'), L.get('Slow MA')

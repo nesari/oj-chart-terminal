@@ -292,10 +292,14 @@ console.log('\n[10] catalog completeness');
   const WAVE2 = ['halftrend', 'chandelier', 'squeeze', 'atrbands', 'chop', 'bbpercent', 'bbwidth',
     'donchianpercent', 'keltnerpercent', 'envelopepercent', 'orderblocks', 'fvg', 'anchoredvwap',
     'volumeprofile', 'ehlersfisher', 'cog', 'correlation', 'divergence', 'supertrendai'];
-  ok(WAVE1.length === 25 && WAVE2.length === 19, 'the two waves hold 25 + 19 roadmapped indicators',
-    [WAVE1.length, WAVE2.length]);
-  ok(BUILTIN_INDICATORS.length === 27 + WAVE1.length + WAVE2.length,
-    'the catalog holds every original script plus both waves', BUILTIN_INDICATORS.length);
+  /* ROUND344 / P10-02: the auto tools are indicators (TradingView's model), so
+     they extend the same catalog and the same numeric audit. */
+  const AUTO = ['autofib', 'autofibext', 'autopitchfork', 'autotrend', 'autogann', 'autochannel'];
+  ok(WAVE1.length === 25 && WAVE2.length === 19 && AUTO.length === 6,
+    'the waves hold 25 + 19 indicators and 6 auto tools', [WAVE1.length, WAVE2.length, AUTO.length]);
+  ok(BUILTIN_INDICATORS.length === 27 + WAVE1.length + WAVE2.length + AUTO.length,
+    'the catalog holds every original script plus both waves and the auto tools',
+    BUILTIN_INDICATORS.length);
   const types = new Set(BUILTIN_INDICATORS.map((d) => d.type));
   ok(types.size === BUILTIN_INDICATORS.length, 'every type is unique', types.size);
   const ids = new Set(BUILTIN_INDICATORS.map((d) => d.id));
@@ -308,8 +312,8 @@ console.log('\n[10] catalog completeness');
   const missing = expected.filter((t) => !types.has(t));
   ok(missing.length === 0, 'all 27 legacy types are covered (no indicator lost in the conversion)', missing);
 
-  const missingNew = WAVE1.concat(WAVE2).filter((t) => !types.has(t));
-  ok(missingNew.length === 0, 'every phase-9 indicator is in the catalog', missingNew);
+  const missingNew = WAVE1.concat(WAVE2, AUTO).filter((t) => !types.has(t));
+  ok(missingNew.length === 0, 'every phase-9 indicator and auto tool is in the catalog', missingNew);
 
   /* ROUND342 (a bug that bit TWICE): the Pine sources are JS TEMPLATE LITERALS,
      so a backtick anywhere inside one — including inside a Pine `//` comment —

@@ -283,8 +283,8 @@ def main():
             # ROUND341/342: the catalog is no longer the fixed 27 the round was
             # written against (phase 9 added 44). Pin the count to what the DIALOG
             # offers so a new script cannot be silently skipped.
-            check('every catalog indicator was exercised (71)',
-                  len(r['out']) == 71, len(r['out']))
+            check('every catalog indicator was exercised (77)',
+                  len(r['out']) == 77, len(r['out']))
             check('every built-in runs on the engine and paints', not bad, bad[:4])
             check('an overlay indicator stays on the price pane',
                   all(not x.get('sub') for x in r['out'] if x.get('pane') == 'main'),
