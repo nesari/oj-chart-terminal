@@ -238,7 +238,7 @@ import { loadBars, loadOlder } from './history.js';
       /* manual price-axis zoom window (engine writes it; provider above reads it) */
       pz: { active: false, center: 0, span: 0 },
       _shown: -1, _haLast: null, _renkoSize: null, _plines: {}, _bidLine: null, _askLine: null,
-      els: { lgLogo, lgSym, lgMkt, lgTf, lgChg, lgOhlc, lgSpread },
+      els: { lgLogo, lgSym, lgMkt, lgTf, lgChg, lgOhlc, lgSpread, legend },
     };
     /* round 32 (TV parity): the price chart lives in the MAIN sub-pane; every
        'separate' indicator (MACD, RSI, Volume, ...) gets its OWN sub-pane
@@ -486,6 +486,35 @@ import { loadBars, loadOlder } from './history.js';
     if (!W || !H) return;
     const subs = sortedSubs(pane);
     for (const sub of subs) { try { host.appendChild(sub.host); } catch (e) {} } // keep main first
+    /* ROUND340 (roadmap P8-04): ONE indicator sub-pane can fill the chart. The
+       id is a Pine instance id; a removed instance clears the mode rather than
+       leaving the stack in a half-maximized state. The comparison is by String
+       because the ids arrive as numbers from the Pine runtime and as dataset
+       strings from the DOM — an identity check silently cleared the mode. */
+    if (pane._maxSub && !subs.some((s) => String(s.instId) === String(pane._maxSub))) pane._maxSub = null;
+    const maxSub = pane._maxSub ? subs.find((s) => String(s.instId) === String(pane._maxSub)) : null;
+    if (maxSub) {
+      pane.mainWrap.style.display = 'none';
+      for (const sub of subs) {
+        const on = sub === maxSub;
+        sub.host.style.display = on ? '' : 'none';
+        if (!on) continue;
+        sub.host.style.top = '0px';
+        sub.host.style.height = H + 'px';
+        try { sub.chart.applyOptions({ width: W, height: H }); } catch (e) {}
+      }
+      /* the engine routes the crosshair through `_subRects`, so the maximized
+         pane is the ONLY rect while it is up (drawings stay clipped to it). */
+      pane._subRects = [{ top: 0, h: H, plotH: Math.max(1, H - AXIS_H),
+        chart: maxSub.chart, chartEl: maxSub.chartEl, first: maxSub.firstSeries || null }];
+      pane._subTotalH = Math.max(0, H - AXIS_H);
+      pane._mainPlotH = 0;
+      for (const sp of pane._splits || []) sp.style.display = 'none';
+      syncAxisWidths(pane);
+      return;
+    }
+    pane.mainWrap.style.display = '';
+    for (const sub of subs) sub.host.style.display = '';
     const n = subs.length;
     const plotTotal = Math.max(80, H - AXIS_H);
     const { subHs, mainH } = computeSubHeights(pane, subs, plotTotal);
@@ -514,6 +543,25 @@ import { loadBars, loadOlder } from './history.js';
     syncAxisWidths(pane);
   }
   Manager.layoutSubPanes = layoutSubPanes;
+
+  /* ROUND340 (roadmap P8-04): maximize / restore a SINGLE indicator sub-pane.
+     The whole-chart maximize already existed (`Manager.toggleMaximize`); this is
+     its per-sub-pane twin, and it lives in the layout owner so the geometry and
+     the DOM cannot disagree. */
+  Manager.toggleMaxSub = function (pane, instId) {
+    if (!pane || !instId) return;
+    pane._maxSub = String(pane._maxSub) === String(instId) ? null : instId;
+    layoutSubPanes(pane);
+    try { if (pane.engine) pane.engine.render(); } catch (e) {}
+    for (const b of pane.root.querySelectorAll('.ind-max')) {
+      const on = !!pane._maxSub && String(b.dataset.sid) === String(pane._maxSub);
+      b.innerHTML = icon(on ? 'restore' : 'maximize');
+      b.title = on ? 'Restore pane' : 'Maximize pane';
+      b.classList.toggle('on', on);
+    }
+    if (pane._maxSub) setActive(pane);
+  };
+  Manager.subMaximized = (pane) => (pane ? pane._maxSub || null : null);
 
   /* ---------- ROUND104 ROOT FIX: indicator panes drifting out of alignment
      Every sub-chart is a range SLAVE of the price chart, kept in step by the

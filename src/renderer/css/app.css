@@ -866,6 +866,15 @@ body.theme-light .lt-tile .tile-star.faved { color: var(--yellow); }
 /* ROUND98: live spread chip (persistent span re-appended into .lg-ohlc) */
 .pane-legend .lg-spread { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
 .pane-legend .lg-spread b { color: var(--text); font-weight: 500; }
+/* ROUND340 (P8-04): single-line legend — the same DOM, laid out as one wrapped
+   row. Two rows is the default and needs no class. */
+.pane-legend.lg-one-row {
+  flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  max-width: calc(100% - 28px);
+}
+.pane-legend.lg-one-row .lg-row1 { display: inline-flex; align-items: baseline; gap: 8px; }
+.pane-legend.lg-one-row .lg-ohlc { flex-wrap: wrap; }
+.pane-legend.lg-one-row .lg-spread { white-space: normal; }
 .pane-legend .lg-chg.up { color: var(--green); }
 .pane-legend .lg-chg.down { color: var(--red); }
 .pane-text-editor {

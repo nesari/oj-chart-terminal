@@ -36,6 +36,9 @@ const DEFAULTS = {
     stVolume: false,             // volume in the legend
     stSpread: true,              // ROUND98 (user request): live spread chip in the legend (points)
     stLastDayChange: false,      // change vs previous day close
+    /* ROUND340 (P8-04): legend layout — '2' = symbol row + values row (default),
+       '1' = a single wrapped line. The renderer only toggles a class. */
+    stRows: '2',
     stIndTitles: true, stIndInputs: true, stIndValues: true,
     /* --- Scales and lines --- */
 
@@ -497,6 +500,9 @@ const DEFAULTS = {
         rowCheckbox('Volume', 'stVolume');
         rowCheckbox('Spread', 'stSpread'); /* ROUND98: live ask-bid chip, per chart */
         rowCheckbox('Last day change values', 'stLastDayChange');
+        sec('LAYOUT');
+        /* ROUND340 (P8-04): one line or two. */
+        rowSelect('Rows', 'stRows', [['2', 'Two rows'], ['1', 'One row']]);
         sec('INDICATORS');
         rowCheckbox('Titles', 'stIndTitles');
         rowCheckbox('Inputs', 'stIndInputs');

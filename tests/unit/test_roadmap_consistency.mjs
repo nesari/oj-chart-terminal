@@ -538,6 +538,26 @@ function num(s) {
   ok(/StatusFields\.isOn\(Settings\.conf, f\.id\)/.test(setSrc),
     'the last status-line field cannot be turned off (one guard, in Settings.set)');
 
+  /* ROUND340 (roadmap P8-04): per-sub-pane maximize + legend layout.
+     The phase's own gate file was REGISTERED but never written — the gate treats a
+     missing suite as "pending its phase", so it silently ran 33 of 34. Pin the file
+     itself so the phase cannot claim a green it never ran. */
+  ok(fs.existsSync(path.join(ROOT, 'tests/archive/e2e/e2e_round313_chart_core.py')),
+    "phase 8's assigned gate exists on disk (a registered-but-missing suite is not a gate)");
+  const paneSrc = read('src/renderer/js/chart/manager/pane.js');
+  ok(/Manager\.toggleMaxSub = function/.test(paneSrc),
+    'a single indicator sub-pane can be maximized');
+  ok(/String\(s\.instId\) === String\(pane\._maxSub\)/.test(paneSrc),
+    'the sub-pane id is compared by String (numbers vs dataset strings)');
+  ok(/pane\.mainWrap\.style\.display = 'none'/.test(paneSrc) && /pane\._mainPlotH = 0;/.test(paneSrc),
+    'maximizing hides the price pane and zeroes its plot height');
+  ok(/pane\.mainWrap\.style\.display = '';/.test(paneSrc),
+    'restoring brings the price pane back');
+  ok(/classList\.toggle\('lg-one-row', conf\.stRows === '1'\)/.test(read('src/renderer/js/chart/manager/layout.js')),
+    'the legend layout is a class toggle driven by stRows');
+  ok(/stRows: '2'/.test(setSrc), 'the legend defaults to two rows');
+  ok(/rowSelect\('Rows', 'stRows'/.test(setSrc), 'and the user can choose one row');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

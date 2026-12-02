@@ -156,6 +156,13 @@ import { marketChipState } from '../../../../core/market-chip.js';
   Manager.updateMarketChips = function () { for (const p of App.panes) updateMarketChip(p); };
 
   function updateLegend(pane, hoverTime) {
+    /* ROUND340 (roadmap P8-04): single-row vs two-row legend. The class lives on
+       the legend, and the CSS does the rest — no element is moved or rebuilt, so
+       a hover update cannot lose the choice. */
+    try {
+      const conf = (Settings && Settings.conf) || {};
+      if (pane.els.legend) pane.els.legend.classList.toggle('lg-one-row', conf.stRows === '1');
+    } catch (e) {}
     let b = null;
     let hoverIdx = null;
     if (hoverTime != null && pane.barTimes.length) {

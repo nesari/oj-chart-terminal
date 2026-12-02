@@ -275,6 +275,19 @@ function mkRow(pane, rec, def, box) {
   gear.innerHTML = icon('gear');
   gear.title = 'Settings';
   gear.addEventListener('click', (e) => { e.stopPropagation(); openSettingsDialog(pane, rec); });
+  /* ROUND340 (roadmap P8-04): maximize THIS indicator's sub-pane. Only separate
+     indicators own a sub-pane; an overlay has nothing to maximize. */
+  if (def && def.pane === 'separate') {
+    const inst = pineInstOf(pane, rec);
+    const sid = String(inst ? inst.id : rec.id);
+    const mx = U.el('button', 'ind-btn ind-max', btns);
+    const on = !!pane._maxSub && String(pane._maxSub) === sid;
+    mx.dataset.sid = sid;
+    mx.innerHTML = icon(on ? 'restore' : 'maximize');
+    mx.title = on ? 'Restore pane' : 'Maximize pane';
+    if (on) mx.classList.add('on');
+    mx.addEventListener('click', (e) => { e.stopPropagation(); Manager.toggleMaxSub(pane, sid); });
+  }
   const del = U.el('button', 'ind-btn ind-del', btns);
   del.innerHTML = icon('x');
   del.title = 'Remove';
