@@ -228,6 +228,12 @@ import { loadBars, loadOlder } from './history.js';
     pane._subTotalH = 0;        // visible height of all sub-panes (watermark lift)
     pane._mainPlotH = 0;        // main plot height (0 = no subs -> h - timeH)
     pane.series = makeSeries(chart, pane.style, pane);
+    /* ROUND337 (P8-01): the HLC style is a BAND between two lines, and the series
+       API gives one line per series — so the style owns a second line (the LOW) that
+       is created here, fed by setPaneData, and removed when the style changes.
+       `makeSeries` returns the HIGH line as `pane.series` so every existing
+       consumer (crosshair, scale, legend, overlays) keeps working unchanged. */
+    try { Manager.ensureHlcLow(pane); } catch (e) {}
     applySeriesFormat(pane);
     const overlay = U.el('canvas', 'pane-overlay', root);
     pane.overlay = overlay;

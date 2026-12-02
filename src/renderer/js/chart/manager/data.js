@@ -11,6 +11,10 @@ import { Log } from '../../../../core/logger.js';
 import { AppErr } from '../../../../core/errors.js';
 import { icon } from '../../ui/icons.js';
 import { TZ } from '../../../../core/timezone.js';
+import {
+  columns as styleColumns, columnBase,
+  hlc as styleHlc, volumeCandles as styleVolumeCandles, maxVolume,
+} from '../styles.js'; /* ROUND337 (P8-01): columns / HLC area / volume candles */
 import { Theme } from '../../core/theme.js';
 import { App } from '../../../../core/state.js';
 import { Settings } from '../settings.js';
@@ -170,6 +174,24 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     const so = seriesOptions();
     const prov = pane ? Manager.priceZoomProvider(pane) : null;
     const opt = (o) => (prov ? Object.assign({ autoscaleInfoProvider: prov }, o) : o);
+    /* ROUND337 (roadmap P8-01): the three styles the engine did not have. */
+    if (style === 'columns') {
+      /* a NATIVE histogram: the column is `close - base`, so `base` must be the same
+         value the transform subtracted or the column is drawn from the wrong line */
+      return chart.addHistogramSeries(opt({
+        base: 0, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+        priceFormat: { type: 'volume' },
+      }));
+    }
+    if (style === 'hlc') {
+      /* two lines, filled by the caller; the high line is the visible one */
+      return chart.addLineSeries(opt({ color: '#089981', lineWidth: 1, priceLineVisible: false, lastValueVisible: false }));
+    }
+    if (style === 'vcandles') {
+      /* a candle series whose open/close are the BODY EDGES (already clipped by
+         volume in the transform), so no extra geometry is needed here */
+      return chart.addCandlestickSeries(opt(so));
+    }
     if (style === 'line' || style === 'linemarkers') return chart.addLineSeries(opt({ color: '#2962ff', lineWidth: 2, priceLineVisible: true, lastValueVisible: true }));
     if (style === 'step') return chart.addLineSeries(opt({ color: '#2962ff', lineWidth: 2, lineType: LightweightCharts.LineType.WithSteps }));
     if (style === 'area') return chart.addAreaSeries(opt({ lineColor: '#2962ff', topColor: 'rgba(41,98,255,.35)', bottomColor: 'rgba(41,98,255,0)', lineWidth: 2 }));
@@ -186,6 +208,11 @@ import { insertDayGaps } from '../../../../core/session-math.js';
   }
 
   function transformData(style, bars) {
+    /* ROUND337 (roadmap P8-01): the three new styles delegate to the pure module,
+       so the geometry is testable without a chart handle. */
+    if (style === 'columns') return styleColumns(bars, columnBase(bars));
+    if (style === 'vcandles') return styleVolumeCandles(bars, maxVolume(bars), styleColors());
+    if (style === 'hlc') return styleHlc(bars, styleColors()).high;
     if (style === 'line' || style === 'area' || style === 'step' || style === 'linemarkers' || style === 'baseline') {
       return bars.map((b) => ({ time: b.time, value: b.close }));
     }
@@ -407,6 +434,44 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     return true;
   }
 
+  /** ROUND337 (P8-01): create the LOW line for the HLC style, once per pane.
+   *  Idempotent and cheap when the style is not HLC (it removes a stale line). */
+  Manager.ensureHlcLow = function (pane) {
+    if (!pane || !pane.chart) return null;
+    if (pane.style !== 'hlc') {
+      if (pane._hlcLow) {
+        try { pane.chart.removeSeries(pane._hlcLow); } catch (e) {}
+        pane._hlcLow = null;
+      }
+      return null;
+    }
+    if (pane._hlcLow) return pane._hlcLow;
+    try {
+      const so = styleColors();
+      pane._hlcLow = pane.chart.addLineSeries({
+        color: so.down || '#f23645', lineWidth: 1,
+        priceLineVisible: false, lastValueVisible: false,
+        /* the fill between the two lines is drawn by the overlay engine, which has
+           the canvas; the series only carries the geometry */
+        crosshairMarkerVisible: false,
+      });
+    } catch (e) { pane._hlcLow = null; }
+    return pane._hlcLow;
+  };
+
+  /** ROUND337: feed the LOW line from the same pure helper that produced the high. */
+  Manager.setHlcLow = function (pane, bars) {
+    const low = Manager.ensureHlcLow(pane);
+    if (!low) return false;
+    try {
+      const r = styleHlc(bars, styleColors());
+      low.setData(r.low);
+      /* the colours ride on the pane so the overlay fill can read them per bar */
+      pane._hlcColors = r.colors;
+      return true;
+    } catch (e) { return false; }
+  };
+
   function setPaneData(pane, bars) {
     const style = pane.style || 'candles';
     if (style === 'renko') {
@@ -441,6 +506,17 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     pane._sessGapIdx = null;
     pane._sessBreaksOnly = false;
     const rows = transformData(style, bars);
+    /* ROUND337 (P8-01): the columns transform subtracts a base, so the SERIES must
+       be told the same base or the column grows from the wrong line. Set it on every
+       data pass (the window's low changes as the user scrolls). */
+    if (style === 'columns') {
+      try { pane.series.applyOptions({ base: columnBase(bars) }); } catch (e) {}
+    }
+    /* ROUND337: the HLC style needs TWO lines and a fill; the transform gave the high
+       series, so the low series is fed here from the same pure helper. */
+    if (style === 'hlc') {
+      try { Manager.setHlcLow(pane, bars); } catch (e) {}
+    }
     seriesWriteOk(pane, 'setData', rows); // ROUND145: logs context on poison, never blocks
     try { pane.series.setData(rows); } catch (e) {}
     pane.barTimes = bars.map((b) => b.time);

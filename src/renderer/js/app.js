@@ -61,6 +61,7 @@ import * as TsFilter from './panels/ts-filter.js'; /* ROUND332 */
 import * as NewsFilter from './panels/news-filter.js'; /* ROUND333 */
 import * as NewsAlerts from './panels/news-alerts.js'; /* ROUND334 */
 import * as Dividends from './panels/dividends.js'; /* ROUND335 */
+import * as ChartStyles from './chart/styles.js'; /* ROUND337 */
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -513,6 +514,7 @@ function boot() {
       NewsFilter,
       NewsAlerts,
       Dividends,
+      ChartStyles,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

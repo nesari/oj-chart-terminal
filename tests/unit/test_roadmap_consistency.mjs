@@ -476,6 +476,25 @@ function num(s) {
   ok(/news-dividends/.test(read('src/renderer/index.html')),
     'the corporate-actions section exists in the calendar tab');
 
+  /* ROUND337 (roadmap P8-01): the three chart styles. Each has one decision that a
+     plausible refactor inverts. */
+  const stSrc = read('src/renderer/js/chart/styles.js');
+  ok(/value: Number\(b\.close\) - origin/.test(stSrc),
+    'a column is a DELTA from a base, not the raw close');
+  ok(/c > prevClose/.test(stSrc), 'the HLC colour compares the PREVIOUS close');
+  ok(/bodyFraction\(b\.volume, m\)/.test(stSrc),
+    'the volume candle body is scaled by volume');
+  ok(/bodyH <= 0 \? c :/.test(stSrc),
+    'a zero-volume body collapses to a flat line instead of a full bar');
+  const dataSrc = read('src/renderer/js/chart/manager/data.js');
+  ok(/style === 'columns'\) \{[\s\S]{0,120}applyOptions\(\{ base: columnBase\(bars\) \}\)/.test(dataSrc),
+    'the histogram base is set to the value the transform subtracted');
+  ok(/Manager\.ensureHlcLow/.test(read('src/renderer/js/chart/manager/render.js')),
+    'switching style removes the HLC low series (no ghost line)');
+  ok(['columns', 'hlc', 'vcandles'].every((id) =>
+    new RegExp("id: '" + id + "'").test(read('src/core/state.js'))),
+  'all three styles are in the catalog');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

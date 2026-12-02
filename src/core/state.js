@@ -65,6 +65,10 @@ const TF = [
     { id: 'baseline', name: 'Baseline', icon: 'baseline' },
     { id: 'highlow', name: 'High-low', icon: 'highlow' },
     { id: 'renko', name: 'Renko', icon: 'renko' },
+    /* ROUND337 (roadmap P8-01): three styles the engine did not have. */
+    { id: 'columns', name: 'Columns', icon: 'columns' },
+    { id: 'hlc', name: 'HLC area', icon: 'area' },
+    { id: 'vcandles', name: 'Volume candles', icon: 'candles' },
   ];
 
   /* TV layout catalog: every layout = uniform C×R grid + tiles [x,y,w,h] (reading order).

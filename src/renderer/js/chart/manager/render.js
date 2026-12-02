@@ -570,8 +570,13 @@ import { createPane } from './pane.js';
     pane.style = style;
     pane._renkoSize = null;
     resetPriceZoom(pane); // BUG-E/R25: renko/heikin windows don't transfer either
+    /* ROUND337: the HLC style owns a SECOND series. Removing only the main one left
+       the low line attached to a chart whose style no longer has it — a ghost line
+       that survives the switch. Both go, then makeSeries/ensureHlcLow rebuild. */
+    try { if (pane._hlcLow) { pane.chart.removeSeries(pane._hlcLow); pane._hlcLow = null; } } catch (e) {}
     try { pane.chart.removeSeries(pane.series); } catch (e) {}
     pane.series = makeSeries(pane.chart, style, pane);
+    try { Manager.ensureHlcLow(pane); } catch (e) {}
     applySeriesFormat(pane);
     pane._plines = {}; pane._bidLine = null; pane._askLine = null; // old lines died with the old series
     setPaneData(pane, pane.bars);
