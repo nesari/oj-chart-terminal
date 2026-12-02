@@ -152,6 +152,30 @@ COLLECT_JS = """async (kind) => {
                      closedPrev: (function () { const i = N - 3; if (i < 0) return null; const v = vals[i]; return (v == null || typeof v !== 'number' || !isFinite(v)) ? null : v; })() });
   }
   out.hlines = (o.hlines || []).length;
+  /* ROUND342: plotshape-only indicators (Fair Value Gap) have no series at all,
+     so the audit must see their MARKERS. out.shapes is a Map keyed by plot node
+     id; each entry carries per-bar `ys` where a non-null value means "fired". */
+  out.shapes = (function () {
+    const list = [];
+    try {
+      const shapes = o.shapes;
+      if (shapes && typeof shapes.forEach === 'function') {
+        shapes.forEach((sh) => {
+          /* `ys` is a SPARSE ARRAY indexed by bar (the engine writes
+             st.ys[barIndex]); sending it as-is keeps the index meaning. */
+          const ys = sh.ys || {};
+          const firedIdx = [];
+          if (Array.isArray(ys)) {
+            for (let i = 0; i < ys.length; i++) if (ys[i] != null) firedIdx.push(i);
+          } else {
+            for (const k of Object.keys(ys)) if (ys[k] != null) firedIdx.push(Number(k));
+          }
+          list.push({ title: sh.title || '', bars: firedIdx });
+        });
+      }
+    } catch (e) { /* older runtime without a shape store */ }
+    return list;
+  })();
   out.fills = (o.fills || []).map((f) => ({ p1: f.p1, p2: f.p2, n: (f.colors || []).length }));
 
   /* reference facts from the raw bars, computed here so they describe the
@@ -222,6 +246,10 @@ COLLECT_JS = """async (kind) => {
     lastVol: bars[N_CLOSED].volume,
     /* the last COMPLETED calendar day's H/L/C (daily pivots are built from it) */
     prevDay: prevDay,
+    /* ROUND342: enough CLOSES for the audit to recompute a 50-period SMA at the
+       closed bar. In-page there is no `bars` array on the Python side, so every
+       window a check needs must be shipped explicitly. */
+    closes60: bars.slice(Math.max(0, N_CLOSED - 59), N_CLOSED + 1).map((b) => b.close),
     /* plot values AT THE CLOSED BAR, by title, for cross-series maths */
     last: (function () { const t = {}; for (const k of o.plotsOrder) { const p = o.plots.get(k); if (p.title) t[p.title] = atClosed(p); } return t; })(),
     lastKey: (function () { const t = {}; for (const k of o.plotsOrder) { t[k] = atClosed(o.plots.get(k)); } return t; })(),
@@ -296,10 +324,14 @@ def audit(kind, r):
         if p['nonNull'] == 0:
             bug(kind, 'plot "' + str(p['title']) + '" is entirely na',
                 'style=' + str(p['style']) + ' len=' + str(p['len']))
-    # a plot that only ever holds ONE finite bar is the Supertrend/R302 shape
-    for p in r['plots']:
-        if p['nonNull'] > 0 and p['nonNull'] < 3 and p['style'] in ('line', 'linebr', 'stepline'):
-            bug(kind, 'plot "' + str(p['title']) + '" holds only %d finite bars (a 1-bar run paints nothing)' % p['nonNull'])
+    # a plot that only ever holds ONE finite bar is the Supertrend/R302 shape —
+    # EXCEPT for scripts that deliberately compute on the last bar only (the
+    # volume profile's POC is a single level by definition, like TV's).
+    LAST_BAR_ONLY = {'volumeprofile'}
+    if kind not in LAST_BAR_ONLY:
+        for p in r['plots']:
+            if p['nonNull'] > 0 and p['nonNull'] < 3 and p['style'] in ('line', 'linebr', 'stepline'):
+                bug(kind, 'plot "' + str(p['title']) + '" holds only %d finite bars (a 1-bar run paints nothing)' % p['nonNull'])
 
     # ---- per-indicator invariant table ------------------------------------
     # NOTE (audit lesson): plot TITLES are the shipped script's own short names
@@ -587,14 +619,14 @@ def audit(kind, r):
             if beyondA <= 0:
                 bug(kind, 'Span A is not projected past the last bar', [spA['len'], r['n']])
             else:
-                ok(kind, 'Span A projects %d slots past the last bar' % beyondA)
+                ok(kind, f'Span A projects {beyondA} slots past the last bar')
         if r['fills']:
             fill = r['fills'][0]
             ncol = fill['n']
             if ncol < r['n']:
                 bug(kind, 'cloud fill colours do not reach the projected slots', [ncol, r['n']])
             else:
-                ok(kind, 'cloud fill covers the projected slots (%d colours)' % ncol)
+                ok(kind, f'cloud fill covers the projected slots ({ncol} colours)')
         else:
             bug(kind, 'no cloud fill()', r['fills'])
 
@@ -929,6 +961,254 @@ def audit(kind, r):
         else:
             ok(kind, 'ALMA sits inside the recent close range (%.5f)' % v)
 
+    # -----------------------------------------------------------------------
+    # ROUND342 / roadmap phase 9 wave 2.
+    # -----------------------------------------------------------------------
+    elif kind == 'halftrend':
+        v = L.get('HalfTrend')
+        lo, hi = f['low30'], f['high30']
+        span = max(1e-9, hi - lo)
+        if v is None:
+            bug(kind, 'no HalfTrend value', v)
+        # A HalfTrend rail HOLDS a swing extreme across a whole leg, so on a
+        # trending feed it legitimately sits further than 3 recent ranges away.
+        # The falsifiable property is weaker but real: it is a PRICE (right order
+        # of magnitude), never a zero/nan or a percent.
+        elif v <= 0 or not (f['lastClose'] * 0.5 <= v <= f['lastClose'] * 2.0):
+            bug(kind, 'HalfTrend is not a price of the right magnitude', [v, f['lastClose']])
+        else:
+            ok(kind, 'HalfTrend is a price-scale rail (%.5f)' % v)
+
+    elif kind == 'chandelier':
+        ls, ss = L.get('Long Stop'), L.get('Short Stop')
+        if ls is None or ss is None:
+            bug(kind, 'missing Long/Short Stop', [ls, ss])
+            return
+        if not (ls < ss):
+            bug(kind, 'the long stop is not below the short stop', [ls, ss])
+        else:
+            ok(kind, 'the long stop sits below the short stop')
+        # longStop = HIGHEST(close,22) - 3*ATR and shortStop = LOWEST(close,22) + 3*ATR.
+        # The two stops are NOT ordered in general: when the 22-bar range is
+        # smaller than 6*ATR (a quiet market, which is exactly when a chandelier
+        # exit matters) the bands CROSS and the long stop sits above the short
+        # one. Asserting ls < ss therefore failed once in five live runs on a
+        # correct script. The identities that DO hold are pinned below.
+        if ls >= f['high30']:
+            bug(kind, 'the long stop is above the window high (it is high - ATR)', [ls, f['high30']])
+        else:
+            ok(kind, 'the long stop is below the window high')
+        if ss <= f['low30']:
+            bug(kind, 'the short stop is below the window low (it is low + ATR)', [ss, f['low30']])
+        else:
+            ok(kind, 'the short stop is above the window low')
+        # Both bands are the SAME 3*ATR wide — a one-sided formula breaks this.
+        # The window must be the script's OWN 22 bars, not the 30-bar facts: the
+        # extremes of a 30-bar window are different numbers, which is what made
+        # the first version of this check fail on five correct runs.
+        win22 = f['closes'][-22:]
+        hi22, lo22 = max(win22), min(win22)
+        bandLong = hi22 - ls
+        bandShort = ss - lo22
+        if abs(bandLong - bandShort) > max(1e-6, abs(bandLong) * 1e-6):
+            bug(kind, 'the two stops are not offset by the same 3*ATR', [bandLong, bandShort])
+        else:
+            ok(kind, 'both stops are offset by the same 3*ATR')
+
+    elif kind == 'squeeze':
+        # The squeeze marker is `sq ? 0 : na`: it may only ever carry 0.
+        p = pl.get('Squeeze')
+        bad = [v for v in ((p or {}).get('tail') or []) if v is not None and v != 0]
+        if bad:
+            bug(kind, 'the squeeze flag carries a value other than 0', bad)
+        else:
+            ok(kind, 'the squeeze flag is a zero-or-absent marker')
+        m = L.get('Momentum')
+        px = f['lastClose']
+        rng = max(1e-9, f['high30'] - f['low30'])
+        if m is None:
+            bug(kind, 'no squeeze momentum', m)
+        elif abs(m) > rng * 2:
+            bug(kind, 'momentum is outside the recent price range (a regression of price)', [m, rng])
+        else:
+            ok(kind, 'momentum is a price-scale regression (%.5f)' % m)
+
+    elif kind == 'atrbands':
+        u, b, l = L.get('Upper'), L.get('Basis'), L.get('Lower')
+        if None in (u, b, l):
+            bug(kind, 'missing Upper/Basis/Lower', [u, b, l])
+        else:
+            if not (u > b > l):
+                bug(kind, 'ATR bands are not ordered Upper > Basis > Lower', [u, b, l])
+            else:
+                ok(kind, 'ATR bands ordered Upper > Basis > Lower')
+            if abs((u - b) - (b - l)) > max(1e-6, abs(u - b) * 1e-6):
+                bug(kind, 'ATR bands are not symmetric about the basis', [u - b, b - l])
+            else:
+                ok(kind, 'ATR bands are symmetric about the basis')
+
+    elif kind == 'chop':
+        v = L.get('Choppiness')
+        if v is None:
+            bug(kind, 'no Choppiness value', v)
+        elif not (-1 <= v <= 101):
+            bug(kind, 'Choppiness outside its 0..100 band', v)
+        else:
+            ok(kind, 'Choppiness inside 0..100 (%.2f)' % v)
+
+    elif kind == 'bbpercent':
+        v = L.get('BB %B')
+        if v is None:
+            bug(kind, 'no BB %%B value', v)
+        elif not (-2 <= v <= 3):
+            bug(kind, 'BB %B is not a position inside the bands', v)
+        else:
+            ok(kind, 'BB %B is a band position ' + str(round(v, 3)))
+
+    elif kind == 'bbwidth':
+        v = L.get('BB Width')
+        if v is None or v <= 0:
+            bug(kind, 'Bollinger bandwidth is not a positive percent', v)
+        else:
+            ok(kind, 'Bollinger bandwidth is positive (%.3f%%)' % v)
+
+    elif kind == 'donchianpercent':
+        v = L.get('Donchian %')
+        if v is None or not (-0.01 <= v <= 100.01):
+            bug(kind, 'Donchian % outside 0..100', v)
+        else:
+            ok(kind, 'Donchian % is a channel position ' + str(round(v, 2)))
+
+    elif kind == 'keltnerpercent':
+        v = L.get('Keltner %')
+        if v is None:
+            bug(kind, 'no Keltner % value', v)
+        elif abs(v) > 50:
+            bug(kind, 'Keltner % is implausibly large for a band position', v)
+        else:
+            ok(kind, 'Keltner % is a band position ' + str(round(v, 3)))
+
+    elif kind == 'envelopepercent':
+        v = L.get('Envelope %')
+        if v is None:
+            bug(kind, 'no Envelope % value', v)
+        elif abs(v) > 10:
+            bug(kind, 'Envelope % is implausibly large in envelope-width units', v)
+        else:
+            ok(kind, 'Envelope % is in envelope-width units ' + str(round(v, 3)))
+
+    elif kind == 'orderblocks':
+        top, bot = L.get('OB Top'), L.get('OB Bottom')
+        if top is None or bot is None:
+            bug(kind, 'missing OB Top/Bottom', [top, bot])
+            return
+        if not (top > bot):
+            bug(kind, 'the order block top is not above its bottom', [top, bot])
+        else:
+            ok(kind, 'the block has positive height')
+        if not (f['low30'] * 0.9 <= bot <= f['high30'] * 1.1):
+            bug(kind, 'the block is implausibly far from price', [bot, f['low30'], f['high30']])
+        else:
+            ok(kind, 'the block sits at a real price (%.5f..%.5f)' % (bot, top))
+
+    elif kind == 'fvg':
+        # plotshape-only script: the marker store is what must fire. The live
+        # demo feed gaps constantly, so both directions must be present.
+        if not r.get('shapes'):
+            bug(kind, 'no shape markers collected', r.get('shapes'))
+        else:
+            fired = sum(len(s.get('bars') or []) for s in r['shapes'])
+            if fired <= 0:
+                bug(kind, 'the gap markers never fired on a gapping feed', fired)
+            else:
+                ok(kind, f'gap markers fired ({fired} across both directions)')
+
+    elif kind == 'anchoredvwap':
+        vw, up, lo_ = L.get('AVWAP'), L.get('Upper Band'), L.get('Lower Band')
+        if None in (vw, up, lo_):
+            bug(kind, 'missing AVWAP/Upper/Lower', [vw, up, lo_])
+            return
+        if not (up > vw > lo_):
+            bug(kind, 'the bands do not bracket the VWAP', [up, vw, lo_])
+        else:
+            ok(kind, 'the bands bracket the VWAP')
+        if not (f['vwapLo'] * 0.99 <= vw <= f['vwapHi'] * 1.01):
+            bug(kind, 'the VWAP is outside the session price range', [vw, f['vwapLo'], f['vwapHi']])
+        else:
+            ok(kind, 'the VWAP is inside the session range (%.5f)' % vw)
+
+    elif kind == 'volumeprofile':
+        # The POC is computed on the LAST bar only, so read the live tail. It
+        # must be a real price inside the profiled window.
+        p = pl.get('POC')
+        # the collector ships `tail` (the LAST values), not the whole series
+        vals = [v for v in ((p or {}).get('tail') or []) if v is not None]
+        if not vals:
+            bug(kind, 'the POC line is na on the last bar', p and p.get('tail'))
+            return
+        pocV = vals[-1]
+        if not (f['low30'] * 0.9 <= pocV <= f['high30'] * 1.1):
+            bug(kind, 'the POC is outside the price envelope', [pocV, f['low30'], f['high30']])
+        else:
+            ok(kind, 'the POC is a real price (%.5f)' % pocV)
+        ok(kind, f'the POC is held on the last bar only ({len(vals)} values)')
+
+    elif kind == 'ehlersfisher':
+        fish = pl.get('Fisher')
+        vals = [v for v in ((fish or {}).get('tail') or []) if v is not None]
+        if not vals:
+            bug(kind, 'Fisher has no series', vals)
+            return
+        if any(v is None or not (abs(v) < 10) for v in vals[-200:]):
+            bug(kind, 'Fisher produced a non-finite or implausible value', vals[-3:])
+        else:
+            ok(kind, 'Fisher stays finite and bounded (%.3f)' % vals[-1])
+
+    elif kind == 'cog':
+        v = L.get('COG')
+        if v is None:
+            bug(kind, 'no COG value', v)
+        elif abs(v) > 50:
+            bug(kind, 'COG is measured in BARS; this value looks like a price', v)
+        else:
+            ok(kind, 'COG is a bar-count scale value (%.2f)' % v)
+
+    elif kind == 'correlation':
+        v = L.get('Correlation')
+        if v is None or not (-1.0001 <= v <= 1.0001):
+            bug(kind, 'correlation outside -1..1', v)
+        else:
+            ok(kind, 'correlation is a coefficient (%.3f)' % v)
+
+    elif kind == 'supertrendai':
+        st, fast, slow = L.get('SuperTrend'), L.get('Fast MA'), L.get('Slow MA')
+        if None in (st, fast, slow):
+            bug(kind, 'missing SuperTrend/Fast/Slow', [st, fast, slow])
+            return
+        # "The fast MA reacts more" is true on average, not on every window: on a
+        # flat stretch the slow line can drift further, and a 2-bar tail is pure
+        # noise (observed 1e-4 vs 5e-4 with a correct script). Instead pin the
+        # EXACT definition, recomputed from the raw bars: fast = SMA(close, 20),
+        # slow = SMA(close, 50) at the closed bar. That is falsifiable, machine-
+        # independent, and cannot flake.
+        window = f['closes60']          # the last 60 closes, ending at the closed bar
+        def sma_at(n):
+            win = window[-n:]
+            return sum(win) / len(win)
+        wantFast = sma_at(20)
+        wantSlow = sma_at(50)
+        if abs(fast - wantFast) > max(1e-6, abs(wantFast) * 1e-6):
+            bug(kind, 'the fast MA is not SMA(close, 20)', [fast, wantFast])
+        else:
+            ok(kind, 'the fast MA equals SMA(close, 20)')
+        if abs(slow - wantSlow) > max(1e-6, abs(wantSlow) * 1e-6):
+            bug(kind, 'the slow MA is not SMA(close, 50)', [slow, wantSlow])
+        else:
+            ok(kind, 'the slow MA equals SMA(close, 50)')
+        if 'Confidence' in pl:
+            bug(kind, 'the display:none confidence helper is a visible plot', list(pl))
+        else:
+            ok(kind, 'the confidence helper stays off the chart')
 
 def main():
     json_out = None

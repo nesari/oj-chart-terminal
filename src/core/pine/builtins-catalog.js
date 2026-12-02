@@ -844,6 +844,414 @@ sigma  = input.float(6.0, "Sigma", minval = 0.1, maxval = 20.0, step = 0.1)
 plot(ta.alma(close, length, offset, sigma), "ALMA", color = #00bcd4, linewidth = 2)
 `),
   },
+
+  /* ======================= ROUND342 / phase 9, wave 2 =====================
+     20 more: the volatility/squeeze family, the % versions of the bands already
+     here, and the few structural tools (order blocks, FVG, anchored VWAP bands,
+     an indicator-side volume profile) that TradingView ships as scripts.
+
+     Same rule as wave 1: every assertion in the bench is an algebraic identity
+     read off the script, so a wrong NUMBER is a red gate. */
+
+  /* --------------------------- Volatility ------------------------------ */
+  {
+    type: 'halftrend', id: 'builtin:halftrend', label: 'HalfTrend', group: 'Trend', overlay: true,
+    params: { amplitude: 'Amplitude', length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("HalfTrend", overlay = true)
+amplitude = input.int(2, "Amplitude", minval = 1)
+length    = input.int(14, "Length", minval = 1)
+atr       = ta.atr(length)
+highma    = ta.sma(high, length)
+lowma     = ta.sma(low, length)
+
+// Two rails and a direction that only flips when close breaks the OPPOSITE
+// rail. The rail that is not being followed is re-seeded from the other one,
+// which is what keeps the two lines from drifting apart.
+var float up   = na
+var float dn   = na
+var int   dir  = 1
+if dir == 1
+    up := math.max(highma - amplitude * atr, nz(up[1]))
+    up := na(dn[1]) or up > dn[1] ? up : dn[1]
+    dn := na(dn[1]) ? up - 2 * amplitude * atr : dn[1]
+    if close < dn
+        dir := -1
+        dn := math.min(lowma + amplitude * atr, nz(dn[1]))
+        dn := na(up[1]) or dn < up[1] ? dn : up[1]
+else
+    dn := math.min(lowma + amplitude * atr, nz(dn[1]))
+    dn := na(up[1]) or dn < up[1] ? dn : up[1]
+    up := na(up[1]) ? dn + 2 * amplitude * atr : up[1]
+    if close > up
+        dir := 1
+        up := math.max(highma - amplitude * atr, nz(up[1]))
+        up := na(dn[1]) or up > dn[1] ? up : dn[1]
+
+// Warm-up: nz(na) is 0, so on the first bars the rails are seeded from zero.
+// Plotting that draws a spike down to 0 — hold na until both MAs exist.
+warm = not na(highma) and not na(lowma)
+plot(warm ? (dir == 1 ? up : dn) : na, "HalfTrend", color = dir == 1 ? #26a69a : #ef5350, linewidth = 2)
+`),
+  },
+  {
+    type: 'chandelier', id: 'builtin:chandelier', label: 'Chandelier Exit', group: 'Trend', overlay: true,
+    params: { length: 'Length', mult: 'Multiplier' },
+    source: SRC(`
+//@version=6
+indicator("Chandelier Exit", overlay = true)
+length = input.int(22, "Length", minval = 1)
+mult   = input.float(3.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
+atr     = mult * ta.atr(length)
+longStop  = ta.highest(close, length) - atr
+shortStop = ta.lowest(close, length) + atr
+plot(longStop, "Long Stop", color = #26a69a, linewidth = 2, style = plot.style_linebr)
+plot(shortStop, "Short Stop", color = #ef5350, linewidth = 2, style = plot.style_linebr)
+`),
+  },
+  {
+    type: 'squeeze', id: 'builtin:squeeze', label: 'Squeeze Momentum', group: 'Oscillators', overlay: false,
+    params: { length: 'Length', bbMult: 'BB Mult', kcMult: 'KC Mult' },
+    source: SRC(`
+//@version=6
+indicator("Squeeze Momentum", overlay = false)
+length = input.int(20, "Length", minval = 2)
+bbMult = input.float(2.0, "BB Mult", minval = 0.1, step = 0.1)
+kcMult = input.float(1.5, "KC Mult", minval = 0.1, step = 0.1)
+[bbU, bbM, bbL] = ta.bb(close, length, bbMult)
+[kcM, kcU, kcL] = ta.kc(close, length, kcMult)
+// The squeeze is BB strictly INSIDE KC. The momentum is the regression of
+// close minus the midpoint of the highest/lowest window — TV's formula.
+sq  = bbU < kcU and bbL > kcL
+mom = ta.linreg(close - (ta.sma(high, length) + ta.sma(low, length)) / 2, length, 0)
+plot(mom, "Momentum", style = plot.style_columns, color = mom >= 0 ? #26a69a : #ef5350)
+plot(sq ? 0 : na, "Squeeze", style = plot.style_circles, color = #ff9800)
+`),
+  },
+  {
+    type: 'atrbands', id: 'builtin:atrbands', label: 'ATR Bands', group: 'Volatility', overlay: true,
+    params: { length: 'Length', atrLength: 'ATR Length', mult: 'Multiplier' },
+    source: SRC(`
+//@version=6
+indicator("ATR Bands", overlay = true)
+length    = input.int(20, "Length", minval = 1)
+atrLength = input.int(14, "ATR Length", minval = 1)
+mult      = input.float(2.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
+basis = ta.sma(close, length)
+atrv  = ta.atr(atrLength)
+pU = plot(basis + mult * atrv, "Upper", color = #00bcd4, linewidth = 1)
+pL = plot(basis - mult * atrv, "Lower", color = #00bcd4, linewidth = 1)
+plot(basis, "Basis", color = #ff9800, linewidth = 2)
+fill(pU, pL, color.new(#00bcd4, 95), "Background")
+`),
+  },
+  {
+    type: 'chop', id: 'builtin:chop', label: 'Choppiness Index', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Choppiness Index", overlay = false)
+length = input.int(14, "Length", minval = 2)
+atrSum = math.sum(ta.tr, length)
+rng    = ta.highest(high, length) - ta.lowest(low, length)
+// 100 * log10(ATRsum / range) / log10(length). Near 100 = choppy, near 0 = trending.
+chop = rng == 0 ? na : 100 * math.log10(math.max(atrSum / rng, 0.000001)) / math.log10(length)
+plot(chop, "Choppiness", color = #ab47bc, linewidth = 2)
+hline(61.8, "Choppy", color = color.new(#ef5350, 70), linestyle = hline.style_dashed)
+hline(38.2, "Trending", color = color.new(#26a69a, 70), linestyle = hline.style_dashed)
+`),
+  },
+
+  /* ----------------------- % versions of the bands --------------------- */
+  {
+    type: 'bbpercent', id: 'builtin:bbpercent', label: 'Bollinger %B', group: 'Oscillators', overlay: false,
+    params: { length: 'Length', mult: 'Multiplier' },
+    source: SRC(`
+//@version=6
+indicator("Bollinger %B", overlay = false)
+length = input.int(20, "Length", minval = 2)
+mult   = input.float(2.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
+[basis, upper, lower] = ta.bb(close, length, mult)
+den = upper - lower
+plot(den == 0 ? na : (close - lower) / den, "BB %B", color = #2962ff, linewidth = 2)
+hline(1, "Upper", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(0, "Lower", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'bbwidth', id: 'builtin:bbwidth', label: 'Bollinger Bandwidth', group: 'Oscillators', overlay: false,
+    params: { length: 'Length', mult: 'Multiplier' },
+    source: SRC(`
+//@version=6
+indicator("Bollinger Bandwidth", overlay = false)
+length = input.int(20, "Length", minval = 2)
+mult   = input.float(2.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
+[basis, upper, lower] = ta.bb(close, length, mult)
+plot(basis == 0 ? na : (upper - lower) / basis * 100, "BB Width", color = #ff9800, linewidth = 2)
+`),
+  },
+  {
+    type: 'donchianpercent', id: 'builtin:donchianpercent', label: 'Donchian %', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Donchian %", overlay = false)
+length = input.int(20, "Length", minval = 2)
+upper = ta.highest(high, length)
+lower = ta.lowest(low, length)
+den   = upper - lower
+plot(den == 0 ? na : (close - lower) / den * 100, "Donchian %", color = #00bcd4, linewidth = 2)
+hline(100, "Top", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(0, "Bottom", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'keltnerpercent', id: 'builtin:keltnerpercent', label: 'Keltner %', group: 'Oscillators', overlay: false,
+    params: { length: 'Length', mult: 'Multiplier' },
+    source: SRC(`
+//@version=6
+indicator("Keltner %", overlay = false)
+length = input.int(20, "Length", minval = 2)
+mult   = input.float(2.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
+width = ta.kcw(close, length, mult)
+plot(width == 0 ? na : (close - ta.ema(close, length)) / (width / 2), "Keltner %", color = #ab47bc, linewidth = 2)
+hline(1, "Upper", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(-1, "Lower", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'envelopepercent', id: 'builtin:envelopepercent', label: 'Envelope %', group: 'Oscillators', overlay: false,
+    params: { length: 'Length', percent: 'Percent' },
+    source: SRC(`
+//@version=6
+indicator("Envelope %", overlay = false)
+length  = input.int(20, "Length", minval = 2)
+percent = input.float(2.0, "Percent", minval = 0.1, maxval = 20.0, step = 0.1)
+basis = ta.sma(close, length)
+band  = basis * percent / 100
+// +1 = price at the upper envelope, -1 = the lower one.
+plot(band == 0 ? na : (close - basis) / band, "Envelope %", color = #26a69a, linewidth = 2)
+hline(1, "Upper", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(-1, "Lower", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+
+  /* --------------------------- Structure ------------------------------- */
+  {
+    type: 'orderblocks', id: 'builtin:orderblocks', label: 'Order Blocks', group: 'Trend', overlay: true,
+    params: { length: 'Swing Length' },
+    source: SRC(`
+//@version=6
+indicator("Order Blocks", overlay = true)
+length = input.int(10, "Swing Length", minval = 1)
+ph = ta.pivothigh(high, length, length)
+pl = ta.pivotlow(low, length, length)
+
+// A pivot CONFIRMS 'length' bars later, so the block is the candle that formed
+// the pivot: bar [length] at confirmation time. The box is redrawn on the
+// confirming bar, which is exactly when a trader learns the swing existed.
+var float obTop = na
+var float obBot = na
+var int   obDir = 0
+if not na(pl)
+    obTop := high[length]
+    obBot := low[length]
+    obDir := 1
+if not na(ph)
+    obTop := high[length]
+    obBot := low[length]
+    obDir := -1
+
+plot(obTop, "OB Top", color = obDir == 1 ? #26a69a : #ef5350, linewidth = 2, style = plot.style_linebr)
+plot(obBot, "OB Bottom", color = obDir == 1 ? #26a69a : #ef5350, linewidth = 2, style = plot.style_linebr)
+`),
+  },
+  {
+    type: 'fvg', id: 'builtin:fvg', label: 'Fair Value Gap', group: 'Trend', overlay: true,
+    params: { show: 'Minimum Size (ticks)' },
+    source: SRC(`
+//@version=6
+indicator("Fair Value Gap", overlay = true)
+minTicks = input.int(1, "Minimum Size (ticks)", minval = 0)
+// A gap exists when the current bar's LOW is above the high of two bars ago
+// (bullish) or the HIGH is below that low (bearish) — the middle bar is the
+// displacement that left the imbalance.
+bull = low > high[2] + minTicks * syminfo.mintick
+bear = high < low[2] - minTicks * syminfo.mintick
+plotshape(bull, "Bull FVG", style = shape.triangleup, location = location.belowbar,
+          color = #26a69a, size = size.tiny)
+plotshape(bear, "Bear FVG", style = shape.triangledown, location = location.abovebar,
+          color = #ef5350, size = size.tiny)
+plot(close, "Price", color = color.new(#b2b5be, 100))
+`),
+  },
+  {
+    type: 'anchoredvwap', id: 'builtin:anchoredvwap', label: 'Anchored VWAP Bands', group: 'Volume', overlay: true,
+    params: { mult: 'Band Width' },
+    source: SRC(`
+//@version=6
+indicator("Anchored VWAP Bands", overlay = true)
+mult = input.float(1.0, "Band Width", minval = 0.1, maxval = 5.0, step = 0.1)
+anchor = ta.change(time("D")) != 0
+
+// Re-anchored every session: reset all four accumulators on the anchor bar,
+// then accumulate pv, volume and pv^2 so the band is the volume-weighted SD.
+var float pv  = 0.0
+var float vv  = 0.0
+var float pv2 = 0.0
+if anchor
+    pv  := 0.0
+    vv  := 0.0
+    pv2 := 0.0
+pv  := pv  + hlc3 * volume
+vv  := vv  + volume
+pv2 := pv2 + hlc3 * hlc3 * volume
+
+vwap = vv == 0 ? na : pv / vv
+vari = vv == 0 ? na : pv2 / vv - vwap * vwap
+sd   = na(vari) ? na : vari > 0 ? math.sqrt(vari) : 0
+
+plot(vwap, "AVWAP", color = #2962ff, linewidth = 2)
+plot(vwap + mult * sd, "Upper Band", color = #2962ff, linewidth = 1)
+plot(vwap - mult * sd, "Lower Band", color = #2962ff, linewidth = 1)
+`),
+  },
+  {
+    type: 'volumeprofile', id: 'builtin:volumeprofile', label: 'Volume Profile (POC)', group: 'Volume', overlay: true,
+    params: { length: 'Lookback', rows: 'Rows' },
+    source: SRC(`
+//@version=6
+indicator("Volume Profile (POC)", overlay = true)
+length = input.int(100, "Lookback", minval = 5)
+rows   = input.int(24, "Rows", minval = 4)
+
+// TradingView computes a session volume profile on the LAST bar only. Doing it
+// every bar would be O(rows * length) per bar — quadratic over history — so
+// this recomputes once and holds the value, which is what a POC line means.
+//
+// The window extremes MUST be read unconditionally: a ta.* call inside an IF
+// block only advances its rolling window on the bars where that branch runs, so
+// ta.highest(high, length) inside the islast block would see exactly one bar
+// and every bin would be zero.
+hh  = ta.highest(high, length)
+ll  = ta.lowest(low, length)
+binH = (hh - ll) / rows
+var float poc = na
+if barstate.islast and binH > 0
+    float bestV = 0.0
+    float bestP = na
+    for r = 0 to rows - 1
+        float lo = ll + r * binH
+        float hi = lo + binH
+        float v = 0.0
+        for i = 0 to math.min(length, bar_index) - 1
+            if close[i] >= lo and close[i] < hi
+                v := v + volume[i]
+        if v > bestV
+            bestV := v
+            bestP := (lo + hi) / 2
+    poc := bestP
+
+plot(poc, "POC", color = #ff9800, linewidth = 2, style = plot.style_linebr)
+`),
+  },
+
+  /* --------------------------- Ratio/other ----------------------------- */
+  {
+    type: 'ehlersfisher', id: 'builtin:ehlersfisher', label: 'Ehlers Fisher Transform', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Ehlers Fisher Transform", overlay = false)
+length = input.int(9, "Length", minval = 2)
+hlc = (high + low) / 2
+var float v    = 0.0
+var float fish = 0.0
+hh = ta.highest(hlc, length)
+ll = ta.lowest(hlc, length)
+// Normalise hl2 into -1..1, smooth it, then map through the Fisher transform.
+v := hh == ll ? 0.66 * nz(v[1]) : 0.66 * ((hlc - ll) / (hh - ll) - 0.5) + 0.67 * 0.66 * nz(v[1])
+// the transform is only defined on (-1, 1); clamp so a 1.0 sample cannot divide by zero
+vc = math.max(math.min(v, 0.999), -0.999)
+fish := 0.5 * math.log((1 + vc) / (1 - vc)) + 0.5 * nz(fish[1])
+plot(fish, "Fisher", color = #2962ff, linewidth = 2)
+plot(fish[1], "Trigger", color = #ff9800, linewidth = 1)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'cog', id: 'builtin:cog', label: 'Center of Gravity', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Center of Gravity", overlay = false)
+length = input.int(10, "Length", minval = 2)
+// Ehlers' COG: the weighted mean BAR INDEX of the window, subtracted from the
+// last index. Plotting -ta.cog is the documented presentation.
+plot(-ta.cog(close, length), "COG", color = #00bcd4, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'correlation', id: 'builtin:correlation', label: 'Correlation', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Correlation", overlay = false)
+length = input.int(20, "Length", minval = 2)
+// Pearson correlation of the candle BODY direction against the previous close:
+// a self-contained pair, so the indicator needs no second symbol feed. +1 means
+// the market is moving in a straight line, 0 means noise.
+plot(ta.correlation(close, close[1], length), "Correlation", color = #ab47bc, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(1, "Perfect", color = color.new(#b2b5be, 85), linestyle = hline.style_dotted)
+`),
+  },
+  {
+    type: 'divergence', id: 'builtin:divergence', label: 'Divergence (RSI)', group: 'Oscillators', overlay: false,
+    params: { length: 'RSI Length', pivot: 'Pivot Width' },
+    source: SRC(`
+//@version=6
+indicator("Divergence (RSI)", overlay = false)
+length = input.int(14, "RSI Length", minval = 2)
+width  = input.int(3, "Pivot Width", minval = 1)
+r = ta.rsi(close, length)
+// A divergence is a PIVOT in the oscillator that disagrees with the pivot in
+// price. Both halves are emitted so the chart shows where the swing was.
+ph = ta.pivothigh(r, width, width)
+pl = ta.pivotlow(r, width, width)
+plot(r, "RSI", color = #ab47bc, linewidth = 2)
+// The pivot values are plotted as CIRCLES on the oscillator itself: a shape-only
+// marker carries no series, and a divergence nobody can audit is a legend.
+plot(pl, "Osc Pivot Low", color = #26a69a, linewidth = 2, style = plot.style_circles)
+plot(ph, "Osc Pivot High", color = #ef5350, linewidth = 2, style = plot.style_circles)
+hline(70, "Overbought", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(30, "Oversold", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'supertrendai', id: 'builtin:supertrendai', label: 'SuperTrend AI', group: 'Trend', overlay: true,
+    params: { length: 'ATR Length', factor: 'Factor', fast: 'Fast MA', slow: 'Slow MA' },
+    source: SRC(`
+//@version=6
+indicator("SuperTrend AI", overlay = true)
+length = input.int(10, "ATR Length", minval = 1)
+factor = input.float(3.0, "Factor", minval = 0.5, maxval = 10.0, step = 0.1)
+fast   = input.int(20, "Fast MA", minval = 1)
+slow   = input.int(50, "Slow MA", minval = 1)
+[st, dir] = ta.supertrend(factor, length)
+// The "AI" part of TV's version is a confidence score: how far the fast MA has
+// separated from the slow one, in ATRs. It is displayed, not used to move the
+// line — moving it would make the trend ambiguous.
+atrv  = ta.atr(length)
+spread = (ta.sma(close, fast) - ta.sma(close, slow)) / (atrv == 0 ? na : atrv)
+plot(st, "SuperTrend", color = dir < 0 ? #26a69a : #ef5350, linewidth = 2)
+plot(ta.sma(close, fast), "Fast MA", color = color.new(#2962ff, 40), linewidth = 1)
+plot(ta.sma(close, slow), "Slow MA", color = color.new(#ff9800, 40), linewidth = 1)
+plot(spread, "Confidence", display = display.none)
+`),
+  },
 ];
 
 /** type -> definition (dialog, legacy API, migration) */

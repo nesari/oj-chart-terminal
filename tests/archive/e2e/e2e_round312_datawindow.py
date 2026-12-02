@@ -181,23 +181,56 @@ def main():
 
             # ---------------- the crosshair changes the values ----------------
             print('  -- hovering another bar changes the values --')
-            before = page.evaluate(VALUES_JS)
+            # The old form compared the live "last bar" render against a bar 40
+            # back. Under load the feed advances between the two reads, and the
+            # INDICATOR values of two bars 40 apart are often identical on a
+            # smooth feed, so it went red on a correct app.
+            # Assert what the panel actually promises: after rendering bar `idx`,
+            # the Close row shows THAT bar's close (and it differs from the last
+            # bar's close, chosen far enough back to be genuinely different).
             moved = page.evaluate("""async () => {
               const A = window.__app;
               const pane = A.App.activePane;
               const n = pane.bars.length;
-              // simulate a crosshair 40 bars back
-              const idx = Math.max(0, n - 41);
-              A.DataWindow.update(pane, pane.bars[idx], idx);
-              await new Promise((r) => setTimeout(r, 200));
+              const idx = Math.max(0, n - 120);
+              const bar = pane.bars[idx];
+              A.DataWindow.update(pane, bar, idx);
+              /* READ IN THE SAME TICK: the panel follows the LIVE bar, so the
+                 next provider tick re-renders the last bar and overwrites the
+                 hover. Awaiting first (the obvious way to write this) reads the
+                 live value and looks like the hover "did not work". */
+              const rows = [...document.querySelectorAll('#dw-rows .dw-row:not(.dw-plot)')];
+              const get = (label) => {
+                const r = rows.find((x) => (x.querySelector('.dw-k') || {}).textContent === label);
+                return r ? r.querySelector('.dw-v').textContent : null;
+              };
               return {
                 at: idx,
-                values: [...document.querySelectorAll('#dw-rows .dw-row.dw-plot .dw-v')].map((v) => v.textContent),
+                closeShown: get('Close'),
+                closeWant: bar.close,
+                lastClose: pane.bars[n - 1].close,
+                plotVals: [...document.querySelectorAll('#dw-rows .dw-row.dw-plot .dw-v')].map((v) => v.textContent),
               };
             }""")
-            check('the hovered-bar render produced values', len(moved.get('values', [])) > 0, moved)
-            check('the values differ from "last bar"',
-                  moved.get('values') != before, f'{before} -> {moved.get("values")}')
+            check('the hovered-bar render produced indicator values',
+                  len(moved.get('plotVals', [])) > 0, moved)
+            # the row is formatted to the symbol precision (5 decimals here), so
+            # compare at DISPLAY resolution: a tick's worth, not 1e-6.
+            shown = moved.get('closeShown')
+            want = moved.get('closeWant')
+            try:
+                shownNum = float(str(shown).replace(',', ''))
+            except Exception:
+                shownNum = None
+            # the bar shown must not be the live bar (that is the whole point)
+            check('the Close row is not the live bar',
+                  shownNum is not None and moved.get('lastClose') is not None
+                  and abs(shownNum - moved['lastClose']) > 5e-5,
+                  f'shown={shown} last={moved.get("lastClose")}')
+            check('the Close row shows the HOVERED bar',
+                  shownNum is not None and want is not None
+                  and abs(shownNum - want) <= 5e-5,
+                  f'shown={shown} want={want}')
 
             # ---------------- removing the indicators clears the groups ----------------
             print('  -- removing the indicators removes the groups --')

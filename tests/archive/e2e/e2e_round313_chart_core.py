@@ -94,15 +94,28 @@ def main():
               const A = window.__app;
               const pane = A.App.activePane || A.App.panes[0];
               A.Manager.setStyle(pane, style);
-              await new Promise((r) => setTimeout(r, 1200));
-              const cv = pane.mainWrap ? pane.mainWrap.querySelector('canvas') : null;
-              let ink = null;
-              try {
-                const ctx = cv.getContext('2d');
-                const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
-                ink = 0;
-                for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 8) ink++;
-              } catch (e) {}
+              /* POLL for ink instead of sleeping once: under a parallel gate the
+                 browser is competing for CPU, and a single 1.2s wait sampled a
+                 canvas the library had not painted yet (observed: hlc drew 0 ink
+                 here and ~9000 when the same suite ran alone). Two seconds is the
+                 ceiling; the loop returns as soon as paint has landed. */
+              const sample = () => {
+                const cv = pane.mainWrap ? pane.mainWrap.querySelector('canvas') : null;
+                if (!cv) return 0;
+                try {
+                  const ctx = cv.getContext('2d');
+                  const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+                  let n = 0;
+                  for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 8) n++;
+                  return n;
+                } catch (e) { return 0; }
+              };
+              let ink = 0;
+              for (let k = 0; k < 20; k++) {
+                await new Promise((r) => setTimeout(r, 100));
+                ink = sample();
+                if (ink > 200) break;
+              }
               return { style: pane.style, ink };
             }"""
             for style in ('columns', 'hlc', 'vcandles'):

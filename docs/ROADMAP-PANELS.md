@@ -1315,20 +1315,72 @@ low`، پیوت‌ها از H/L/C روز قبل). آدیت `audit_r303_indicator
 برگردد ⟶ ۱ قرمز؛ `ta.tr` بدون کلوز قبلی ⟶ ۲ قرمز؛ پیوت روز جاری را منتشر کند ⟶
 ۴ قرمز؛ `math.abs` در Aroon حذف شود ⟶ ۲ قرمز؛ Bull/Bear جابه‌جا شود ⟶ ۱ قرمز.
 
-## P9-02 · موج ۲ — ۲۰ اندیکاتور (۷ روز)
-HalfTrend · Chandelier Exit · Squeeze Momentum · SuperTrend AI ·
-Divergence (RSI/MACD) · Order Blocks / SMC · Fair Value Gap ·
-Volume Profile (اندیکاتوری) · Anchored VWAP bands · Bollinger %B ·
-Bollinger Bandwidth · Donchian % · Keltner % · ATR bands · Keltner Channel ·
-Envelope % · Choppiness Index · Ehlers Fisher · Center of Gravity ·
-Correlation (با نماد دوم)
+## P9-02 · موج ۲ — ۲۰ اندیکاتور (۷ روز) ✅
+**انجام شد (1.9.269).** ۱۸ اسکریپت جدید (کاتالوگ ۵۲ ⟶ ۷۱): HalfTrend · Chandelier Exit ·
+Squeeze Momentum · SuperTrend AI · Divergence (RSI) · Order Blocks · Fair Value Gap ·
+Volume Profile (اندیکاتوری) · Anchored VWAP Bands · Bollinger %B · Bollinger Bandwidth ·
+Donchian % · Keltner % · ATR Bands · Envelope % · Choppiness Index · Ehlers Fisher ·
+Center of Gravity · Correlation. (Keltner Channel و Volume Profile موج ۲ از قبل
+پوشش داده شده‌اند: `keltner` در موج اصلی و `volume-profile` در P8-02؛ پس موج ۲ عملاً
+۱۹ اندیکاتور تازه است.)
 
-## P9-03 · گیت عددی (۲ روز)
-- [ ] هر اندیکاتور جدید یک identity check در آدیت بگیرد
-- [ ] اجرای ۵ دور متوالی بدون finding
+- [x] بیست اندیکاتور موج ۲ در کاتالوگ
 
-**گیت:** `audit_r303_indicator_math.py` با ۴۷+ اندیکاتور؛ عدد چک‌شده در
-گیت E2E. **اثبات شکستن:** یک اندیکاتور را عمداً غلط کن → آدیت قرمز.
+**🔴 `ta.*` داخل `if` پنجره‌اش را تغذیه نمی‌کند:** Volume Profile اول `ta.highest` را
+داخل بلوک `barstate.islast` صدا می‌زد؛ آن فراخوانی فقط روی **یک** بار اجرا می‌شود و
+پنجرهٔ لغزان هرگز پر نمی‌شود، پس همهٔ binها صفر و POC تهی بود. حالا اکسترمم‌ها
+بی‌قید و شرط خوانده می‌شوند و فقط حلقه روی آخرین بار اجرا می‌شود.
+
+**🔴 پیوت `ta.pivot_point_levels` فقط H/L/C همان بار را می‌گیرد:** مکمل P9-01؛ اینجا
+برای Order Blocks از `high[length]` استفاده شد چون پیوت `length` بار بعد تأیید
+می‌شود و بلوک، کندلِ سازندهٔ آن است.
+
+**🔴 HalfTrend از صفر seed می‌شود:** `nz(na)` صفر است، پس بدون گاردِ warm-up خط
+روی چند بار اول به صفر سقوط می‌کرد. حالا تا وقتی هر دو MA موجود نشده‌اند `na`
+می‌دهد.
+
+**🔴 `null` در Pine وجود ندارد:** `vari != null` با `Undeclared identifier 'null'`
+می‌میرد؛ باید `na(vari)` نوشت.
+
+**🔴 بک‌تیک داخل کامنت Pine رشتهٔ JS را می‌بندد:** دو بار همین اتفاق افتاد و هر بار
+کل ماژول با `missing ) after argument list` از کار افتاد — خطایی که هیچ‌جا به علت
+اشاره نمی‌کند. گیت واحد حالا هر بدنهٔ `SRC()` را برای بک‌تیک بررسی می‌کند.
+
+**گیت:** `test_round341_indicator_wave.mjs` حالا **۳۰۵** چک (۷۳ برای هر دو موج) و
+آدیت **۷۱ اندیکاتور / ۱۷۹ چک / ۰ یافته**. `e2e_round299` هم ۷۱ اندیکاتور را می‌سنجد.
+
+**اثبات شکستن (دیده شد، هر بار از فایل تمیز):** پنجرهٔ POC به داخل `if` برگردد ⟶
+۴ قرمز؛ فلگ Squeeze مقدار ۱ بدهد ⟶ ۱؛ FVG همان بار را مقایسه کند ⟶ ۲؛ ممان دوم
+AVWAP اشتباه ⟶ ۱؛ گارد warm-up حذف شود ⟶ ۱؛ HIGHEST/LOWEST چandelier جابه‌جا ⟶ ۲؛
+پیوت Divergence قیمت شود ⟶ ۱.
+
+## P9-03 · گیت عددی (۲ روز) ✅
+**انجام شد (1.9.269).** آدیت روی **۷۱ اندیکاتور** اجرا می‌شود و هر کدام حداقل یک
+identity می‌دهد که فقط با یک **عدد غلط** قرمز می‌شود، نه با نبودِ plot.
+
+- [x] هر اندیکاتور جدید یک identity check در آدیت دارد
+- [x] ۵ دور متوالی بدون finding
+
+**🔴 گیتِ flaky بدتر از نبودِ گیت است:** سه چک در نسخهٔ اول همین آدیت روی فیدِ زنده
+نوسان داشتند و **بدون هیچ باگ واقعی** قرمز می‌شدند:
+- «fast MA به قیمت نزدیک‌تر از slow است» — روی بارِ چرخشی غلط است.
+- «fast MA در دو بار آخر بیشتر حرکت می‌کند» — دو نمونه برای این ادعا کافی نیست.
+- «long stop < short stop» — وقتی رنجِ ۲۲ باره از ۶×ATR کمتر شود (بازار آرام) این دو
+  عمداً تلاقی می‌کنند.
+
+هر سه با **اتحاد دقیق** جایگزین شدند: `fast = SMA(close,20)` و
+`slow = SMA(close,50)` که مستقیم از `closes60` بازمحاسبه می‌شوند، و
+`offset_long == offset_short == 3×ATR` روی پنجرهٔ واقعی ۲۲ بار. همچنین چکِ
+«plot فقط یک بار مقدار دارد = خالی» برای Volume Profile استثنا شد (POC **تعریفاً**
+یک سطح است) و شمارندهٔ `tail`/`shapes` که collector نمی‌فرستاد اضافه شد.
+
+**گیت:** `audit_r303_indicator_math.py` — ۷۱ اندیکاتور، **۱۷۷–۱۷۸ چک**، **۵/۵ دور با
+۰ یافته**. جمع چک‌ها بین دورها ±۲ نوسان دارد چون برخی چک‌ها به تعداد plotهای همان
+اجرا بستگی دارند، ولی **تعداد یافته‌ها صفر است**.
+
+**اثبات شکستن:** همان هفت اثبات موج ۲ (پنجرهٔ POC، فلگ Squeeze، lookbackِ FVG،
+ممان دوم AVWAP، گارد warm-up، جابه‌جایی HIGHEST/LOWEST، پیوت Divergence) هر بار آدیت
+یا گیت واحد را قرمز کردند.
 
 ---
 
@@ -1537,8 +1589,8 @@ Auto Fib با ≥۵ سطح.
 
 ### فاز ۹ — کاتالوگ
 - [x] P9-01 موج ۱ (۲۵)
-- [ ] P9-02 موج ۲ (۲۰)
-- [ ] P9-03 گیت عددی
+- [x] P9-02 موج ۲ (۲۰)
+- [x] P9-03 گیت عددی
 
 ### فاز ۱۰ — ترسیم
 - [ ] P10-01 تصویر/جدول

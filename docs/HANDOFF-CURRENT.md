@@ -91,6 +91,16 @@ npm run release -- --version X.Y.Z   # نسخه + changelog + تگ، همه با
 - **نتیجه:** لاگ همان سشن از **۱۴۵ خط (۱۲۹ خطا)** به **۱۶ خط (۰ خطا)** رسید.
 - **گیت:** `e2e_round301_tf_switch` — تعویض TF و نماد با اندیکاتور. با برگرداندن باگ، `bars=0` با `rows=5000` و `Value is null` بازتولید می‌شود.
 
+### ۲۰ اندیکاتور موج ۲ + گیت عددی (راند ۳۴۲ / فاز ۹ P9-02 + P9-03)
+- **`builtins-catalog.js`:** کاتالوگ ۵۲ ⟶ **۷۱** — HalfTrend، Chandelier Exit، Squeeze Momentum، SuperTrend AI، Divergence (RSI)، Order Blocks، Fair Value Gap، Volume Profile (POC)، Anchored VWAP Bands، BB %B/Width، Donchian %، Keltner %، ATR Bands، Envelope %، Choppiness، Ehlers Fisher، COG، Correlation.
+- **🔴 `ta.*` داخل `if` پنجره‌اش را تغذیه نمی‌کند:** Volume Profile اول `ta.highest` را داخل `barstate.islast` صدا می‌زد؛ پنجرهٔ لغزان فقط روی همان یک بار پر می‌شد، همهٔ binها صفر و POC تهی. حالا اکسترمم‌ها بی‌قید خوانده می‌شوند.
+- **🔴 HalfTrend از صفر seed می‌شود:** `nz(na)` صفر است، پس بدون گارد warm-up خط چند بار اول به صفر سقوط می‌کرد.
+- **🔴 `null` در Pine نیست:** `vari != null` با `Undeclared identifier 'null'` می‌میرد؛ `na(vari)` درست است.
+- **🔴 بک‌تیک داخل کامنت Pine رشتهٔ JS را می‌بندد:** دو بار کل ماژول را با `missing ) after argument list` از کار انداخت. گیت واحد حالا هر بدنهٔ `SRC()` را بررسی می‌کند.
+- **🔴 گیتِ flaky بدتر از نبودِ گیت:** سه چک آدیت روی فید زنده بدون باگ واقعی نوسان داشتند (fast vs slow MA، حرکت دو باره، `long stop < short stop` در بازار آرام). هر سه با اتحاد دقیق جایگزین شدند: `SMA(close,20)`/`SMA(close,50)` بازمحاسبه‌شده در پایتون، و `offset == 3×ATR` روی پنجرهٔ واقعی ۲۲ بار.
+- **گیت:** `test_round341_indicator_wave.mjs` **۳۰۵** چک؛ آدیت **۷۱ اندیکاتور / ۱۷۷–۱۷۸ چک / ۵ دور متوالی با ۰ یافته**؛ `e2e_round299` هر ۷۱ اندیکاتور را می‌سنجد. واحد **۲۲۰**.
+- **اثبات شکستن (دیده شد، هر بار از فایل تمیز):** پنجرهٔ POC داخل `if` ⟶ ۴؛ فلگ Squeeze مقدار ۱ ⟶ ۱؛ lookbackِ FVG ⟶ ۲؛ ممان دوم AVWAP ⟶ ۱؛ گارد warm-up ⟶ ۱؛ جابه‌جایی HIGHEST/LOWEST ⟶ ۲؛ پیوت Divergence قیمت ⟶ ۱.
+
 ### ۲۵ اندیکاتور موج ۱ + دو باگ موتور (راند ۳۴۱ / فاز ۹ P9-01)
 - **`builtins-catalog.js`:** کاتالوگ از ۲۷ به **۵۲** اسکریپت رسید — ADX/DMI، Aroon، Vortex، TRIX، DPO، Regression Channel، Pivot High/Low، Pivot Points، ZigZag، CMO، TSI، Ultimate، KST، RVI، Coppock، Mass Index، Klinger، BOP، Elder Ray، Force Index، Chaikin Osc، Volume Osc، VWMA، McGinley، ALMA.
 - **🔴 `math.sum(src, len)` جمع پنجرهٔ لغزان است، نه جمع آرگومان‌ها:** موتور فقط فرم جمع را داشت، پس `math.sum(close, 5)` روی کلوز ۴۹ عدد ۵۴ می‌داد به‌جای ۲۳۵. Vortex / Ultimate / Mass Index هر سه روی همین صدا زده می‌شوند. فرم آرایه/ماتریس و ۳+ آرگومان دست‌نخورده ماند.

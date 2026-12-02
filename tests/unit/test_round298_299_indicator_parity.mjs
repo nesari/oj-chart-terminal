@@ -23,6 +23,7 @@
 
 import { BUILTIN_BY_TYPE, BUILTIN_INDICATORS } from '../../src/core/pine/builtins-catalog.js';
 import { compile } from '../../src/core/pine/compile.js';
+import { readFileSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const ok = (cond, label, extra) => {
@@ -281,15 +282,20 @@ console.log('\n[9] channel bands and histogram colouring');
 /* ---------- 10. the catalog is complete and self-consistent ---------- */
 console.log('\n[10] catalog completeness');
 {
-  /* ROUND341 / phase 9: the catalog grew from the original 27 to 52 (wave 1 of
-     the roadmap's indicator catalog). The count is pinned so a silently dropped
+  /* ROUND341/342: the catalog grew from 27 to 71 across waves 1 and 2 of the
+     roadmap's indicator catalog. The count is pinned so a silently dropped
      script is a red gate, and every ORIGINAL type is pinned BY NAME below so a
      conversion can never quietly lose one. */
   const WAVE1 = ['adx', 'aroon', 'vortex', 'trix', 'dpo', 'regchannel', 'pivots', 'pivotpoints',
     'zigzag', 'cmo', 'tsi', 'ultimate', 'kst', 'rvi', 'coppock', 'massindex', 'klinger',
     'bop', 'elderray', 'forceindex', 'chaikinosc', 'volumeosc', 'vwma', 'mcginley', 'alma'];
-  ok(BUILTIN_INDICATORS.length === 27 + WAVE1.length, 'the catalog holds every original script plus phase-9 wave 1',
-    BUILTIN_INDICATORS.length);
+  const WAVE2 = ['halftrend', 'chandelier', 'squeeze', 'atrbands', 'chop', 'bbpercent', 'bbwidth',
+    'donchianpercent', 'keltnerpercent', 'envelopepercent', 'orderblocks', 'fvg', 'anchoredvwap',
+    'volumeprofile', 'ehlersfisher', 'cog', 'correlation', 'divergence', 'supertrendai'];
+  ok(WAVE1.length === 25 && WAVE2.length === 19, 'the two waves hold 25 + 19 roadmapped indicators',
+    [WAVE1.length, WAVE2.length]);
+  ok(BUILTIN_INDICATORS.length === 27 + WAVE1.length + WAVE2.length,
+    'the catalog holds every original script plus both waves', BUILTIN_INDICATORS.length);
   const types = new Set(BUILTIN_INDICATORS.map((d) => d.type));
   ok(types.size === BUILTIN_INDICATORS.length, 'every type is unique', types.size);
   const ids = new Set(BUILTIN_INDICATORS.map((d) => d.id));
@@ -302,8 +308,23 @@ console.log('\n[10] catalog completeness');
   const missing = expected.filter((t) => !types.has(t));
   ok(missing.length === 0, 'all 27 legacy types are covered (no indicator lost in the conversion)', missing);
 
-  const missingNew = WAVE1.filter((t) => !types.has(t));
-  ok(missingNew.length === 0, 'all 25 phase-9 wave-1 indicators are in the catalog', missingNew);
+  const missingNew = WAVE1.concat(WAVE2).filter((t) => !types.has(t));
+  ok(missingNew.length === 0, 'every phase-9 indicator is in the catalog', missingNew);
+
+  /* ROUND342 (a bug that bit TWICE): the Pine sources are JS TEMPLATE LITERALS,
+     so a backtick anywhere inside one — including inside a Pine `//` comment —
+     terminates the string and breaks the whole module. The symptom is a boot
+     failure with "missing ) after argument list", which is nowhere near the
+     cause. Pin the invariant so the third occurrence cannot ship. */
+  const rawCatalog = readFileSync(new URL('../../src/core/pine/builtins-catalog.js', import.meta.url), 'utf8');
+  const bodies = [...rawCatalog.matchAll(/source:\s*SRC\(`([\s\S]*?)`\)/g)].map((m) => m[1]);
+  ok(bodies.length === BUILTIN_INDICATORS.length,
+    'every catalog entry has exactly one SRC() body', [bodies.length, BUILTIN_INDICATORS.length]);
+  /* a body may legitimately contain ${...} interpolation; it must NOT contain a
+     stray backtick, which would have ended the literal early */
+  const withTick = bodies.filter((b) => b.includes('`'));
+  ok(withTick.length === 0, 'no Pine script body contains a backtick (it ends the JS literal)',
+    withTick.length);
 
   let allCompile = true;
   for (const d of BUILTIN_INDICATORS) {
