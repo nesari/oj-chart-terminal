@@ -107,7 +107,13 @@ PAINT_JS = """async (kinds) => {
       const row = [...pane.root.querySelectorAll('.ind-row')].find((el) => el.closest('.sub-pane') === sub.host);
       out.push({ pid: String(id), kind: kinds[i], h: Math.round(r.height),
                  rowInPane: !!row,
-                 rowButtons: row ? row.querySelectorAll('.ind-btns .ind-btn').length : 0 });
+                 rowButtons: row ? row.querySelectorAll('.ind-btns .ind-btn').length : 0,
+                 /* ROUND340: separate panes also carry a maximize button, so the
+                    COUNT is no longer 3 — assert the three core controls are
+                    present instead of pinning the total. */
+                 core: row ? (!!row.querySelector('.ind-del') &&
+                              !!row.querySelector('.ind-btn[title="Show / Hide"]') &&
+                              !!row.querySelector('.ind-btn[title="Settings"]')) : false });
       i++;
     }
     return out;
@@ -292,7 +298,7 @@ def main():
                     check(f'{label}: {x["kind"]} is VISIBLE in its own pane',
                           sat >= need, {'colouredPx': sat, 'pane': g})
                     check(f'{label}: {x["kind"]} legend row is in its own pane',
-                          x['rowInPane'] and x['rowButtons'] == 3, x)
+                          x['rowInPane'] and x.get('core') is True and x['rowButtons'] >= 3, x)
 
             # the price legend must not carry the separate indicators' rows
             priceRows = page.evaluate("""() => {
