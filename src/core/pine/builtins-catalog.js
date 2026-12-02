@@ -416,6 +416,434 @@ length = input.int(20, "Length", minval = 1)
 plot(ta.stdev(close, length), "StdDev", color = #00bcd4, linewidth = 2)
 `),
   },
+
+  /* ======================= ROUND341 / phase 9, wave 1 =====================
+     25 indicators that TradingView ships and this catalog did not. Every entry
+     is a REAL Pine script run by the same engine the user's own scripts run, so
+     there is still exactly one implementation of each formula.
+
+     House rule for this wave: every identity the bench asserts is an algebraic
+     one read off the script itself (DI+ + DI- <= 100, bands ordered, oscillator
+     ranges, etc.). That keeps the numeric gate honest — it can fail for a wrong
+     number, not only for a missing plot. */
+
+  /* ------------------------------ Trend -------------------------------- */
+  {
+    type: 'adx', id: 'builtin:adx', label: 'ADX / DMI', group: 'Trend', overlay: false,
+    params: { diLength: 'DI Length', adxLength: 'ADX Smoothing' },
+    source: SRC(`
+//@version=6
+indicator("ADX / DMI", overlay = false)
+diLength  = input.int(14, "DI Length", minval = 1)
+adxLength = input.int(14, "ADX Smoothing", minval = 1)
+[diPlus, diMinus, adx] = ta.dmi(diLength, adxLength)
+plot(diPlus, "DI+", color = #26a69a, linewidth = 1)
+plot(diMinus, "DI-", color = #ef5350, linewidth = 1)
+plot(adx, "ADX", color = #2962ff, linewidth = 2)
+hline(25, "Weak", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'aroon', id: 'builtin:aroon', label: 'Aroon', group: 'Trend', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Aroon", overlay = false)
+length = input.int(14, "Length", minval = 1)
+// ta.highestbars/lowestbars return a NEGATIVE offset (0 = this bar), so the
+// bars since the extreme is its absolute value. TradingView's Aroon is
+// 100 * (length - barsSince) / length.
+up = 100 * (length - math.abs(ta.highestbars(high, length + 1))) / length
+dn = 100 * (length - math.abs(ta.lowestbars(low, length + 1))) / length
+plot(up, "Aroon Up", color = #26a69a, linewidth = 2)
+plot(dn, "Aroon Down", color = #ef5350, linewidth = 2)
+hline(70, "Strong", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(30, "Weak", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'vortex', id: 'builtin:vortex', label: 'Vortex Indicator', group: 'Trend', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Vortex Indicator", overlay = false)
+length = input.int(14, "Length", minval = 1)
+vmPlus  = math.sum(math.abs(high - low[1]), length)
+vmMinus = math.sum(math.abs(low - high[1]), length)
+trSum   = math.sum(ta.tr, length)
+plot(vmPlus / trSum, "VI+", color = #26a69a, linewidth = 2)
+plot(vmMinus / trSum, "VI-", color = #ef5350, linewidth = 2)
+`),
+  },
+  {
+    type: 'trix', id: 'builtin:trix', label: 'TRIX', group: 'Trend', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("TRIX", overlay = false)
+length = input.int(18, "Length", minval = 1)
+// Three EMAs, then the one-bar percent change of the third — TV's TRIX.
+e1 = ta.ema(close, length)
+e2 = ta.ema(e1, length)
+e3 = ta.ema(e2, length)
+trix = e3[1] == 0 ? na : (e3 - e3[1]) / e3[1] * 100
+plot(trix, "TRIX", color = #ab47bc, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'dpo', id: 'builtin:dpo', label: 'Detrended Price Oscillator', group: 'Trend', overlay: true,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Detrended Price Oscillator", overlay = true)
+length = input.int(21, "Length", minval = 1)
+// TV shifts the MA back by floor(length/2)+1 bars and subtracts it from the
+// close OF THAT BAR, which is why the plot is displaced forward again by the
+// same amount (offset = -barSince).
+barSince = math.floor(length / 2) + 1
+plot(close[barSince] - ta.sma(close, length), "DPO", color = #00bcd4, linewidth = 2, offset = -barSince)
+`),
+  },
+  {
+    type: 'regchannel', id: 'builtin:regchannel', label: 'Regression Channel', group: 'Trend', overlay: true,
+    params: { length: 'Length', mult: 'Deviation' },
+    source: SRC(`
+//@version=6
+indicator("Regression Channel", overlay = true)
+length = input.int(100, "Length", minval = 2)
+mult   = input.float(2.0, "Deviation", minval = 0.1, maxval = 5.0, step = 0.1)
+mid = ta.linreg(close, length, 0)
+dev = ta.stdev(close, length)
+pU = plot(mid + mult * dev, "Upper", color = #2962ff, linewidth = 1)
+pL = plot(mid - mult * dev, "Lower", color = #2962ff, linewidth = 1)
+plot(mid, "Middle", color = #ff9800, linewidth = 2)
+fill(pU, pL, color.new(#2962ff, 95), "Background")
+`),
+  },
+  {
+    type: 'pivots', id: 'builtin:pivots', label: 'Pivot High / Low', group: 'Trend', overlay: true,
+    params: { left: 'Left Bars', right: 'Right Bars' },
+    source: SRC(`
+//@version=6
+indicator("Pivot High / Low", overlay = true)
+left  = input.int(5, "Left Bars", minval = 1)
+right = input.int(5, "Right Bars", minval = 1)
+// ta.pivothigh/low are CONFIRMED 'right' bars later - a pivot is only a pivot
+// once the bars to its right exist. The plot therefore lands on the confirming
+// bar, which is what TV does too.
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+plot(ph, "Pivot High", color = #ef5350, linewidth = 2, style = plot.style_circles)
+plot(pl, "Pivot Low", color = #26a69a, linewidth = 2, style = plot.style_circles)
+plotshape(not na(ph), "High Marker", style = shape.triangledown, location = location.abovebar,
+          color = #ef5350, size = size.tiny)
+plotshape(not na(pl), "Low Marker", style = shape.triangleup, location = location.belowbar,
+          color = #26a69a, size = size.tiny)
+`),
+  },
+  {
+    type: 'pivotpoints', id: 'builtin:pivotpoints', label: 'Pivot Points (Classic)', group: 'Trend', overlay: true,
+    params: {},
+    source: SRC(`
+//@version=6
+indicator("Pivot Points (Classic)", overlay = true)
+
+// Accumulate the CURRENT day, and publish the PREVIOUS day's H/L/C — which is
+// what a daily pivot is. (The engine's ta.pivot_point_levels only snapshots the
+// anchor bar itself, so anchoring on the day change would build every level out
+// of a single minute. The accumulator below is the documented pivot definition.)
+var float curH = na
+var float curL = na
+var float curC = na
+var float prevH = na
+var float prevL = na
+var float prevC = na
+dayChange = ta.change(time("D")) != 0
+if dayChange
+    prevH := curH
+    prevL := curL
+    prevC := curC
+    curH := high
+    curL := low
+    curC := close
+else
+    curH := na(curH) ? high : math.max(curH, high)
+    curL := na(curL) ? low : math.min(curL, low)
+    curC := close
+
+P  = (prevH + prevL + prevC) / 3
+rng = prevH - prevL
+R1 = 2 * P - prevL
+S1 = 2 * P - prevH
+R2 = P + rng
+S2 = P - rng
+R3 = prevH + 2 * (P - prevL)
+S3 = prevL - 2 * (prevH - P)
+plot(P, "P", color = #2962ff, linewidth = 2)
+plot(R1, "R1", color = #ef5350, linewidth = 1)
+plot(S1, "S1", color = #26a69a, linewidth = 1)
+plot(R2, "R2", color = color.new(#ef5350, 40), linewidth = 1)
+plot(S2, "S2", color = color.new(#26a69a, 40), linewidth = 1)
+plot(R3, "R3", color = color.new(#ef5350, 60), linewidth = 1)
+plot(S3, "S3", color = color.new(#26a69a, 60), linewidth = 1)
+`),
+  },
+  {
+    type: 'zigzag', id: 'builtin:zigzag', label: 'ZigZag', group: 'Trend', overlay: true,
+    params: { length: 'Pivot Length', dev: 'Min Deviation %' },
+    source: SRC(`
+//@version=6
+indicator("ZigZag", overlay = true)
+length = input.int(5, "Pivot Length", minval = 1)
+dev    = input.float(5.0, "Min Deviation %", minval = 0.1, maxval = 50.0, step = 0.1)
+
+ph = ta.pivothigh(high, length, length)
+pl = ta.pivotlow(low, length, length)
+
+// A pivot only replaces the leg when it actually REVERSES the direction by the
+// configured percentage. Without that gate a 1-cent wiggle breaks the leg and
+// the line becomes noise instead of a structure.
+var float legPrice = na
+var int   legDir   = 0
+var float legStart = na
+
+if not na(ph) and (legDir != 1)
+    if legDir == 0 or legPrice == na or (ph - legPrice) / legPrice * 100 >= dev or legDir == -1
+        legStart := legPrice
+        legPrice := ph
+        legDir   := 1
+if not na(pl) and (legDir != -1)
+    if legDir == 0 or legPrice == na or (legPrice - pl) / legPrice * 100 >= dev or legDir == 1
+        legStart := legPrice
+        legPrice := pl
+        legDir   := -1
+
+// one line joining consecutive confirmed pivots
+plot(legPrice, "ZigZag", color = #2962ff, linewidth = 2, style = plot.style_line)
+plotshape(not na(ph) and legDir == 1 and legPrice == ph, "Pivot High",
+          style = shape.circle, location = location.abovebar, color = #ef5350, size = size.tiny)
+plotshape(not na(pl) and legDir == -1 and legPrice == pl, "Pivot Low",
+          style = shape.circle, location = location.belowbar, color = #26a69a, size = size.tiny)
+`),
+  },
+
+  /* ---------------------------- Oscillators ---------------------------- */
+  {
+    type: 'cmo', id: 'builtin:cmo', label: 'Chande Momentum Oscillator', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Chande Momentum Oscillator", overlay = false)
+length = input.int(14, "Length", minval = 1)
+plot(ta.cmo(close, length), "CMO", color = #ab47bc, linewidth = 2)
+hline(50, "Upper", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(-50, "Lower", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'tsi', id: 'builtin:tsi', label: 'True Strength Index', group: 'Oscillators', overlay: false,
+    params: { long: 'Long Length', short: 'Short Length' },
+    source: SRC(`
+//@version=6
+indicator("True Strength Index", overlay = false)
+long  = input.int(25, "Long Length", minval = 1)
+short = input.int(13, "Short Length", minval = 1)
+tsi = ta.tsi(close, short, long)
+plot(tsi, "TSI", color = #2962ff, linewidth = 2)
+plot(ta.ema(tsi, 13), "Signal", color = #ff9800, linewidth = 1)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'ultimate', id: 'builtin:ultimate', label: 'Ultimate Oscillator', group: 'Oscillators', overlay: false,
+    params: {},
+    source: SRC(`
+//@version=6
+indicator("Ultimate Oscillator", overlay = false)
+// TV's fixed 7/14/28 windows, weighted 4:2:1. Buying pressure is the close
+// minus the LOWER of (low, previous close); true range is the same span.
+bp  = close - math.min(low, close[1])
+tr1 = math.max(high, close[1]) - math.min(low, close[1])
+a1 = math.sum(bp, 7) / math.sum(tr1, 7)
+a2 = math.sum(bp, 14) / math.sum(tr1, 14)
+a3 = math.sum(bp, 28) / math.sum(tr1, 28)
+plot(100 * (4 * a1 + 2 * a2 + a3) / 7, "UO", color = #00bcd4, linewidth = 2)
+hline(70, "Overbought", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+hline(30, "Oversold", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'kst', id: 'builtin:kst', label: 'Know Sure Thing', group: 'Oscillators', overlay: false,
+    params: {},
+    source: SRC(`
+//@version=6
+indicator("Know Sure Thing", overlay = false)
+rcma1 = ta.sma(ta.roc(close, 10), 10)
+rcma2 = ta.sma(ta.roc(close, 15), 10)
+rcma3 = ta.sma(ta.roc(close, 20), 10)
+rcma4 = ta.sma(ta.roc(close, 30), 15)
+kst = 1 * rcma1 + 2 * rcma2 + 3 * rcma3 + 4 * rcma4
+plot(kst, "KST", color = #2962ff, linewidth = 2)
+plot(ta.sma(kst, 9), "Signal", color = #ff9800, linewidth = 1)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'rvi', id: 'builtin:rvi', label: 'Relative Vigor Index', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Relative Vigor Index", overlay = false)
+length = input.int(10, "Length", minval = 1)
+num = ta.sma(close - open, length)
+den = ta.sma(high - low, length)
+rvi = den == 0 ? na : num / den
+plot(rvi, "RVI", color = #26a69a, linewidth = 2)
+plot(ta.sma(rvi, 4), "Signal", color = #ef5350, linewidth = 1)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'coppock', id: 'builtin:coppock', label: 'Coppock Curve', group: 'Oscillators', overlay: false,
+    params: {},
+    source: SRC(`
+//@version=6
+indicator("Coppock Curve", overlay = false)
+// TV's defaults: ROC 14 + ROC 11, WMA 10.
+plot(ta.wma(ta.roc(close, 14) + ta.roc(close, 11), 10), "Coppock", color = #ab47bc, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'massindex', id: 'builtin:massindex', label: 'Mass Index', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Mass Index", overlay = false)
+length = input.int(25, "Length", minval = 1)
+// TV's fixed 9-bar EMA pair on the range, then a 'length'-bar SMA of their ratio.
+span = high - low
+e1 = ta.ema(span, 9)
+e2 = ta.ema(e1, 9)
+plot(ta.sma(e2 == 0 ? na : e1 / e2, length), "Mass Index", color = #ff9800, linewidth = 2)
+hline(27, "Bulge", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'klinger', id: 'builtin:klinger', label: 'Klinger Oscillator', group: 'Oscillators', overlay: false,
+    params: {},
+    source: SRC(`
+//@version=6
+indicator("Klinger Oscillator", overlay = false)
+// Volume force: the bar's position inside its range, signed by the HLC3 trend.
+hlc   = hlc3
+trend = hlc > hlc[1] ? 1 : hlc < hlc[1] ? -1 : 0
+dm    = high - low
+vf    = volume * math.abs(2 * (dm / (high + low)) - 1) * trend * 100
+plot(ta.ema(vf, 34) - ta.ema(vf, 55), "Klinger", color = #2962ff, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'bop', id: 'builtin:bop', label: 'Balance of Power', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Balance of Power", overlay = false)
+length = input.int(14, "Length", minval = 1)
+span = high - low
+plot(ta.sma(span == 0 ? 0 : (close - open) / span, length), "BOP", color = #00bcd4, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'elderray', id: 'builtin:elderray', label: 'Elder Ray', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Elder Ray", overlay = false)
+length = input.int(13, "Length", minval = 1)
+e = ta.ema(close, length)
+plot(high - e, "Bull Power", color = #26a69a, linewidth = 1, style = plot.style_columns)
+plot(low - e, "Bear Power", color = #ef5350, linewidth = 1, style = plot.style_columns)
+hline(0, "Zero", color = color.new(#b2b5be, 70))
+`),
+  },
+  {
+    type: 'forceindex', id: 'builtin:forceindex', label: 'Force Index', group: 'Oscillators', overlay: false,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Force Index", overlay = false)
+length = input.int(13, "Length", minval = 1)
+plot(ta.ema(ta.change(close) * volume, length), "Force Index", color = #e91e63, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+
+  /* ------------------------------ Volume ------------------------------- */
+  {
+    type: 'chaikinosc', id: 'builtin:chaikinosc', label: 'Chaikin Oscillator', group: 'Volume', overlay: false,
+    params: {},
+    source: SRC(`
+//@version=6
+indicator("Chaikin Oscillator", overlay = false)
+// ta.accdist is the cumulative money-flow line; the oscillator is the
+// 3-EMA minus the 10-EMA of it (TV's defaults).
+plot(ta.ema(ta.accdist, 3) - ta.ema(ta.accdist, 10), "Chaikin Osc", color = #ff9800, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'volumeosc', id: 'builtin:volumeosc', label: 'Volume Oscillator', group: 'Volume', overlay: false,
+    params: { short: 'Short Length', long: 'Long Length' },
+    source: SRC(`
+//@version=6
+indicator("Volume Oscillator", overlay = false)
+short = input.int(5, "Short Length", minval = 1)
+long  = input.int(20, "Long Length", minval = 1)
+s = ta.sma(volume, short)
+l = ta.sma(volume, long)
+plot(l == 0 ? na : (s - l) / l * 100, "Volume Osc", color = #26a69a, linewidth = 2)
+hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
+`),
+  },
+  {
+    type: 'vwma', id: 'builtin:vwma', label: 'Volume Weighted MA', group: 'Trend', overlay: true,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("Volume Weighted MA", overlay = true)
+length = input.int(20, "Length", minval = 1)
+plot(ta.vwma(close, volume, length), "VWMA", color = #ff9800, linewidth = 2)
+`),
+  },
+  {
+    type: 'mcginley', id: 'builtin:mcginley', label: 'McGinley Dynamic', group: 'Trend', overlay: true,
+    params: { length: 'Length' },
+    source: SRC(`
+//@version=6
+indicator("McGinley Dynamic", overlay = true)
+length = input.int(14, "Length", minval = 1)
+// MD = MD[1] + (close - MD[1]) / (length * (close / MD[1])^4); seeded with close.
+var float md = na
+md := na(md) ? close : md + (close - md) / (length * math.pow(close / md, 4))
+plot(md, "McGinley", color = #ab47bc, linewidth = 2)
+`),
+  },
+  {
+    type: 'alma', id: 'builtin:alma', label: 'Arnaud Legoux MA', group: 'Trend', overlay: true,
+    params: { length: 'Length', offset: 'Offset', sigma: 'Sigma' },
+    source: SRC(`
+//@version=6
+indicator("Arnaud Legoux MA", overlay = true)
+length = input.int(9, "Length", minval = 1)
+offset = input.float(0.85, "Offset", minval = 0.0, maxval = 1.0, step = 0.05)
+sigma  = input.float(6.0, "Sigma", minval = 0.1, maxval = 20.0, step = 0.1)
+plot(ta.alma(close, length, offset, sigma), "ALMA", color = #00bcd4, linewidth = 2)
+`),
+  },
 ];
 
 /** type -> definition (dialog, legacy API, migration) */

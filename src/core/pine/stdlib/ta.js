@@ -1271,6 +1271,17 @@ const taVars = {
      — plot() then stored NA on every bar and the indicator drew nothing at
      all. vwap is registered here as the same session-anchored series the
      call form produces with its default source (hlc3). */
+  /* ROUND341 (TV parity): `ta.tr` is a SERIES VARIABLE, not only a function.
+     `plot(ta.tr)` is the documented way to draw true range, and the corpus
+     script fixtures/pine/corpus/smartmoney.pine uses it as
+     `ta.cum(ta.tr)/bar_index`. Without this entry the member READ path fell
+     through to `taFns.tr` and handed back the FUNCTION OBJECT; plot() stored na
+     on every bar, so volatilityMeasure was silently zero for every bar.
+     The function form keeps its own call-site site, so the two forms do not
+     share a `prevClose`. */
+  tr(site) {
+    return taFns.tr(site);
+  },
   vwap(site) {
     const b = site.env.bar;
     if (!b) return NA;

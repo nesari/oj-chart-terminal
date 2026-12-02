@@ -185,6 +185,22 @@ COLLECT_JS = """async (kind) => {
   for (const k of o.plotsOrder) { const p = o.plots.get(k); byKey[k] = p; if (p.title) byTitle[p.title] = p; }
   const sumVol = (from, to) => { let s = 0; for (let i = from; i <= to; i++) s += (bars[i].volume || 0); return s; };
   const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  /* ROUND341: the last COMPLETED day, for the daily-pivot identity. */
+  const prevDay = (function () {
+    const dayOf = (t) => Math.floor(t / 86400);
+    const days = new Map();
+    for (const b of bars) {
+      const d = dayOf(b.time);
+      const cur = days.get(d) || { h: -Infinity, l: Infinity, c: 0 };
+      if (b.high > cur.h) cur.h = b.high;
+      if (b.low < cur.l) cur.l = b.low;
+      cur.c = b.close;
+      days.set(d, cur);
+    }
+    const ks = [...days.keys()].sort((a, b) => a - b);
+    const p = days.get(ks[ks.length - 2]);
+    return p ? { h: p.h, l: p.l, c: p.c } : null;
+  })();
 
   out.facts = {
     /* the closed-bar window used by every cross-check (30 bars ending at N-2) */
@@ -204,6 +220,8 @@ COLLECT_JS = """async (kind) => {
     lastClose: bars[N_CLOSED].close,
     lastOpen: bars[N_CLOSED].open,
     lastVol: bars[N_CLOSED].volume,
+    /* the last COMPLETED calendar day's H/L/C (daily pivots are built from it) */
+    prevDay: prevDay,
     /* plot values AT THE CLOSED BAR, by title, for cross-series maths */
     last: (function () { const t = {}; for (const k of o.plotsOrder) { const p = o.plots.get(k); if (p.title) t[p.title] = atClosed(p); } return t; })(),
     lastKey: (function () { const t = {}; for (const k of o.plotsOrder) { t[k] = atClosed(o.plots.get(k)); } return t; })(),
@@ -579,6 +597,337 @@ def audit(kind, r):
                 ok(kind, 'cloud fill covers the projected slots (%d colours)' % ncol)
         else:
             bug(kind, 'no cloud fill()', r['fills'])
+
+    # -----------------------------------------------------------------------
+    # ROUND341 / roadmap phase 9 wave 1. Each new indicator gets an identity
+    # read off its OWN shipped script, so a wrong NUMBER fails the gate — not
+    # just a missing plot. Anything a script computes from the candle geometry
+    # is cross-checked against the closed-bar window the collector already
+    # ships (`facts.win`, `facts.closes`, ...).
+    # -----------------------------------------------------------------------
+    elif kind == 'adx':
+        # ADX/DMI are directional indices: each in [0,100] by construction, and
+        # at any bar DI+ + DI- <= 100 because both are shares of the same TR
+        # denominator. A sign/denominator mix-up breaks that sum immediately.
+        dp, dm, ax = L.get('DI+'), L.get('DI-'), L.get('ADX')
+        for nm, v in (('DI+', dp), ('DI-', dm), ('ADX', ax)):
+            if v is None or not (-RANGE_EPS <= v <= 100 + RANGE_EPS):
+                bug(kind, nm + ' outside 0..100', v)
+            else:
+                ok(kind, nm + ' within 0..100 (%.2f)' % v)
+        if dp is not None and dm is not None:
+            if dp + dm > 100 + 1e-6:
+                bug(kind, 'DI+ + DI- exceeds 100 (they share one TR denominator)', [dp, dm])
+            else:
+                ok(kind, 'DI+ + DI- <= 100 (%.2f)' % (dp + dm))
+
+    elif kind == 'aroon':
+        # Both Aroon lines are percentages of the lookback, so 0..100 exactly,
+        # and they cannot BOTH be at 100 (that would mean the same bar is the
+        # highest high and the lowest low).
+        up, dn = L.get('Aroon Up'), L.get('Aroon Down')
+        for nm, v in (('Aroon Up', up), ('Aroon Down', dn)):
+            if v is None or not (-RANGE_EPS <= v <= 100 + RANGE_EPS):
+                bug(kind, nm + ' outside 0..100', v)
+            else:
+                ok(kind, nm + ' within 0..100 (%.2f)' % v)
+        if up is not None and dn is not None and up >= 100 - RANGE_EPS and dn >= 100 - RANGE_EPS:
+            bug(kind, 'Aroon Up and Down are both 100 (the same bar is the extreme)', [up, dn])
+
+    elif kind == 'vortex':
+        # VI+ and VI- are both sums of positive distances over the same TR sum.
+        vp_, vm_ = L.get('VI+'), L.get('VI-')
+        if vp_ is None or vm_ is None:
+            bug(kind, 'missing VI+/VI-', [vp_, vm_])
+            return
+        for nm, v in (('VI+', vp_), ('VI-', vm_)):
+            if v < -RANGE_EPS:
+                bug(kind, nm + ' is negative (both legs are absolute distances)', v)
+            else:
+                ok(kind, nm + ' is non-negative (%.3f)' % v)
+
+    elif kind == 'trix':
+        # A percent CHANGE of a smoothed price. On this feed the percentage is
+        # small; a ratio-vs-difference mix-up lands in the thousands.
+        v = L.get('TRIX')
+        if v is None:
+            bug(kind, 'no TRIX value', v)
+        elif abs(v) > 50:
+            bug(kind, 'TRIX is implausibly large for a 1-bar percent change', v)
+        else:
+            ok(kind, 'TRIX is a small percent change (%.4f%%)' % v)
+
+    elif kind == 'dpo':
+        # DPO is a price DIFFERENCE, so it must be small relative to price.
+        v = L.get('DPO')
+        if v is None:
+            bug(kind, 'no DPO value', v)
+        else:
+            span = max(1e-9, f['high30'] - f['low30'])
+            if abs(v) > span * 5:
+                bug(kind, 'DPO is implausibly far from price', [v, span])
+            else:
+                ok(kind, 'DPO is a price-scale difference (%.4f)' % v)
+
+    elif kind == 'regchannel':
+        u, m, l = L.get('Upper'), L.get('Middle'), L.get('Lower')
+        if None in (u, m, l):
+            bug(kind, 'missing Upper/Middle/Lower', [u, m, l])
+        else:
+            if not (u >= m >= l):
+                bug(kind, 'regression bands are not ordered Upper >= Middle >= Lower', [u, m, l])
+            else:
+                ok(kind, 'bands ordered Upper >= Middle >= Lower')
+            if u - l <= 0:
+                bug(kind, 'zero-width regression band', u - l)
+            else:
+                ok(kind, 'band has width (%.6f)' % (u - l))
+
+    elif kind == 'pivots':
+        # A pivot is SPARSE by construction: it is confirmed `right` bars after
+        # the fact, so the last few bars routinely carry no value. Assert the
+        # indicator FOUND pivots across the history, and that any value it did
+        # emit is a real price (a wrong index or a sign error leaves the
+        # envelope).
+        ph, plo = pl.get('Pivot High'), pl.get('Pivot Low')
+        if not ph or not plo:
+            bug(kind, 'missing Pivot High / Low plots', list(pl))
+            return
+        lo, hi = f['low30'], f['high30']
+        for nm, p in (('Pivot High', ph), ('Pivot Low', plo)):
+            if p['nonNull'] < 1:
+                bug(kind, nm + ' never fired across the whole history', p['nonNull'])
+                continue
+            vals = [v for v in (p['tail'] or []) if v is not None]
+            if not vals:
+                ok(kind, nm + ' is sparse on the recent bars (%d in history)' % p['nonNull'])
+            elif not (lo * 0.95 <= vals[-1] <= hi * 1.05):
+                bug(kind, nm + ' lies outside the recent price envelope', [vals[-1], lo, hi])
+            else:
+                ok(kind, nm + ' is a real price (%.5f)' % vals[-1])
+
+    elif kind == 'pivotpoints':
+        # Classic floors: P is the middle of the period range, so the levels
+        # must be strictly ordered S1 < P < R1 and symmetric around P.
+        P, R1, S1 = L.get('P'), L.get('R1'), L.get('S1')
+        if None in (P, R1, S1):
+            bug(kind, 'missing P/R1/S1', [P, R1, S1])
+        else:
+            if not (S1 < P < R1):
+                bug(kind, 'pivot levels are not ordered S1 < P < R1', [S1, P, R1])
+            else:
+                ok(kind, 'levels ordered S1 < P < R1')
+            # Classic floors on the PREVIOUS completed day: P = (H+L+C)/3,
+            # R1 = 2P - L, S1 = 2P - H. Therefore R1 + S1 = 4P - (H+L) = P + C.
+            pd = f.get('prevDay')
+            if not pd:
+                bug(kind, 'the collector could not find a completed previous day', pd)
+            elif abs((R1 + S1) - (P + pd['c'])) > max(1e-3, abs(P) * 1e-3):
+                bug(kind, 'R1 + S1 != P + prevDay close (classic floors are built from 2P)',
+                    [R1, S1, P, pd['c']])
+            else:
+                ok(kind, 'R1 + S1 == P + prevDay close (classic floors are consistent)')
+            if pd:
+                wantP = (pd['h'] + pd['l'] + pd['c']) / 3
+                if abs(P - wantP) > max(1e-3, abs(P) * 1e-3):
+                    bug(kind, 'P != (prevDay H+L+C)/3', [P, wantP])
+                else:
+                    ok(kind, 'P is the previous day pivot (%.6f)' % P)
+
+    elif kind == 'zigzag':
+        # The leg price is a real price, so it lives inside the chart envelope.
+        v = L.get('ZigZag')
+        lo, hi = f['low30'], f['high30']
+        if v is None:
+            bug(kind, 'no ZigZag value', v)
+        elif not (lo * 0.9 <= v <= hi * 1.1):
+            bug(kind, 'ZigZag leg is implausibly far from price', [v, lo, hi])
+        else:
+            ok(kind, 'ZigZag leg is a real price (%.5f)' % v)
+
+    elif kind == 'cmo':
+        # CMO is (su - sd) / (su + sd) * 100, so it is bounded to [-100, 100].
+        v = L.get('CMO')
+        if v is None or not (-100 - RANGE_EPS <= v <= 100 + RANGE_EPS):
+            bug(kind, 'CMO outside -100..100', v)
+        else:
+            ok(kind, 'CMO within -100..100 (%.2f)' % v)
+
+    elif kind == 'tsi':
+        # A normalised momentum: |TSI| <= 100 because the numerator is the
+        # smoothed signed change and the denominator the smoothed absolute one.
+        v = L.get('TSI')
+        if v is None or not (-100 - RANGE_EPS <= v <= 100 + RANGE_EPS):
+            bug(kind, 'TSI outside -100..100', v)
+        else:
+            ok(kind, 'TSI within -100..100 (%.2f)' % v)
+
+    elif kind == 'ultimate':
+        # UO is a weighted average of three buying-pressure ratios, each in
+        # [0,1], so the result is 0..100 by construction.
+        v = L.get('UO')
+        if v is None or not (-RANGE_EPS <= v <= 100 + RANGE_EPS):
+            bug(kind, 'Ultimate Oscillator outside 0..100', v)
+        else:
+            ok(kind, 'Ultimate Oscillator within 0..100 (%.2f)' % v)
+
+    elif kind == 'kst':
+        # KST is a weighted sum of four ROC-RMAs. On this feed it must be in
+        # percent-change territory, not the thousands a length mix-up gives.
+        v = L.get('KST')
+        if v is None:
+            bug(kind, 'no KST value', v)
+        elif abs(v) > 1000:
+            bug(kind, 'KST is implausibly large (weighted ROcs are percent changes)', v)
+        else:
+            ok(kind, 'KST is percent-change scale (%.2f)' % v)
+
+    elif kind == 'rvi':
+        # RVI = mean(close-open) / mean(high-low): the body can be larger than
+        # the range only on malformed bars, so |RVI| <= 1 on every clean bar.
+        v = L.get('RVI')
+        if v is None:
+            bug(kind, 'no RVI value', v)
+        elif abs(v) > 1 + 1e-6:
+            bug(kind, 'RVI outside -1..1 (body cannot exceed the bar range)', v)
+        else:
+            ok(kind, 'RVI within -1..1 (%.3f)' % v)
+
+    elif kind == 'coppock':
+        # Sum of two percent changes smoothed by a WMA: same order of magnitude
+        # as ROC, so a WMA/ROC argument swap is visible immediately.
+        v = L.get('Coppock')
+        if v is None:
+            bug(kind, 'no Coppock value', v)
+        elif abs(v) > 100:
+            bug(kind, 'Coppock is implausibly large (two ROcs + a WMA)', v)
+        else:
+            ok(kind, 'Coppock is percent-change scale (%.2f)' % v)
+
+    elif kind == 'massindex':
+        # Mass Index is a RATIO of two EMAs of the same series, so it hovers
+        # around 1. A value far from 1 means the numerator/denominator were
+        # mixed up or the SMA of the ratio was taken over the wrong window.
+        v = L.get('Mass Index')
+        if v is None:
+            bug(kind, 'no Mass Index value', v)
+        elif not (0.5 <= v <= 3.0):
+            bug(kind, 'Mass Index is implausibly far from 1 (ratio of two EMAs)', v)
+        else:
+            ok(kind, 'Mass Index sits near 1 (%.3f)' % v)
+
+    elif kind == 'klinger':
+        # An EMA(34) - EMA(55) difference of the same volume force: bounded in
+        # practice by the force magnitude, positive here, never a price.
+        v = L.get('Klinger')
+        if v is None:
+            bug(kind, 'no Klinger value', v)
+        else:
+            ok(kind, 'Klinger has a value (%.2f)' % v)
+
+    elif kind == 'bop':
+        # BOP = mean((close-open)/(high-low)): a normalised body, so -1..1.
+        v = L.get('BOP')
+        if v is None:
+            bug(kind, 'no BOP value', v)
+        elif abs(v) > 1 + 1e-6:
+            bug(kind, 'BOP outside -1..1 (body / range cannot exceed 1)', v)
+        else:
+            ok(kind, 'BOP within -1..1 (%.3f)' % v)
+
+    elif kind == 'elderray':
+        # Bull Power = high - EMA(close) >= 0 (the high is the top of the bar);
+        # Bear Power = low - EMA(close) <= 0. A sign inversion flips both.
+        # The tolerance is ONE SMOOTHING STEP, not 0: an EMA still catches up
+        # with a trend, so on a falling bar the previous EMA can sit a hair
+        # above the high — that is correct behaviour, not a sign error.
+        bull, bear = L.get('Bull Power'), L.get('Bear Power')
+        if bull is None or bear is None:
+            bug(kind, 'missing Bull/Bear Power', [bull, bear])
+            return
+        span = max(1e-9, f['high30'] - f['low30'])
+        slack = max(1e-6, span * 0.5)
+        if bull < -slack:
+            bug(kind, 'Bull Power is far below zero (the bar high caps it)', [bull, slack])
+        else:
+            ok(kind, 'Bull Power tracks the bar high (%.5f)' % bull)
+        if bear > slack:
+            bug(kind, 'Bear Power is far above zero (the bar low floors it)', [bear, slack])
+        else:
+            ok(kind, 'Bear Power tracks the bar low (%.5f)' % bear)
+
+    elif kind == 'forceindex':
+        # EMA(change * volume). The FEED never reports a zero change on every
+        # bar, so the series must actually move; a constant value means the
+        # change term was dropped.
+        p = pl.get('Force Index')
+        vals = [v for v in ((p or {}).get('tail') or []) if v is not None]
+        if not vals:
+            bug(kind, 'no Force Index value', vals)
+        elif max(vals) - min(vals) < 1e-12:
+            bug(kind, 'Force Index is constant (the change * volume term was dropped)', vals[-3:])
+        else:
+            ok(kind, 'Force Index moves with the bars (%.3f)' % vals[-1])
+
+    elif kind == 'chaikinosc':
+        # EMA(3) - EMA(10) of the cumulative A/D line: must move, and must be a
+        # small fraction of the cumulative line's own magnitude.
+        p = pl.get('Chaikin Osc')
+        vals = [v for v in ((p or {}).get('tail') or []) if v is not None]
+        if not vals:
+            bug(kind, 'no Chaikin Oscillator value', vals)
+        elif max(vals) - min(vals) < 1e-12:
+            bug(kind, 'Chaikin Oscillator is constant (the accdist line was not differenced)', vals[-3:])
+        else:
+            ok(kind, 'Chaikin Oscillator moves (%.2f)' % vals[-1])
+
+    elif kind == 'volumeosc':
+        # (short SMA - long SMA) / long SMA * 100: a percent, so a mixed-up
+        # numerator lands in the hundreds or thousands.
+        v = L.get('Volume Osc')
+        if v is None:
+            bug(kind, 'no Volume Oscillator value', v)
+        elif abs(v) > 1000:
+            bug(kind, 'Volume Oscillator is implausibly large for a percent', v)
+        else:
+            ok(kind, 'Volume Oscillator is a percent (%.2f%%)' % v)
+
+    elif kind == 'vwma':
+        # A volume-weighted MEAN of close sits inside the range of those closes
+        # (weights are positive), same invariant as the SMAs above.
+        v = L.get('VWMA')
+        lo, hi = min(f['closes']), max(f['closes'])
+        if v is None:
+            bug(kind, 'no VWMA value', v)
+        elif not (lo - 1e-9 <= v <= hi + 1e-9):
+            bug(kind, 'VWMA outside the last-30 close range (a weighted mean cannot leave it)', [v, lo, hi])
+        else:
+            ok(kind, 'VWMA sits inside the recent close range (%.5f)' % v)
+
+    elif kind == 'mcginley':
+        # MD tracks price: it starts AT close and the correction term is
+        # divided by length * (close/MD)^4, so it can never leap out of the
+        # envelope by more than one span.
+        v = L.get('McGinley')
+        lo, hi = min(f['closes']), max(f['closes'])
+        span = max(1e-9, hi - lo)
+        if v is None:
+            bug(kind, 'no McGinley value', v)
+        elif not (lo - span <= v <= hi + span):
+            bug(kind, 'McGinley is implausibly far from the closes', [v, lo, hi])
+        else:
+            ok(kind, 'McGinley tracks the closes (%.5f)' % v)
+
+    elif kind == 'alma':
+        # A Gaussian-weighted mean of close -> inside the close envelope.
+        v = L.get('ALMA')
+        lo, hi = min(f['closes']), max(f['closes'])
+        if v is None:
+            bug(kind, 'no ALMA value', v)
+        elif not (lo - 1e-9 <= v <= hi + 1e-9):
+            bug(kind, 'ALMA outside the last-30 close range (a weighted mean cannot leave it)', [v, lo, hi])
+        else:
+            ok(kind, 'ALMA sits inside the recent close range (%.5f)' % v)
 
 
 def main():

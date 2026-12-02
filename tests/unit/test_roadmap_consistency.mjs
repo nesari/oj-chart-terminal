@@ -558,6 +558,19 @@ function num(s) {
   ok(/stRows: '2'/.test(setSrc), 'the legend defaults to two rows');
   ok(/rowSelect\('Rows', 'stRows'/.test(setSrc), 'and the user can choose one row');
 
+  /* ROUND341 (roadmap P9-01): the two engine bugs the indicator wave exposed.
+     Both are silent-wrong-number classes, so the SOURCE is pinned as well as
+     the behaviour in test_round341_indicator_wave.mjs — a refactor that keeps
+     the tests green by changing both sides still has to pass these. */
+  const mthSrc = read('src/core/pine/stdlib/math.js');
+  ok(/args\.length === 2 && scalarSource/.test(mthSrc),
+    'math.sum(source, length) is the SLIDING sum (not varargs addition)');
+  ok(/if \(site\.win\.length < L\) return NA;/.test(mthSrc),
+    'the sliding window returns na until it is full (no partial sum)');
+  const taSrc = read('src/core/pine/stdlib/ta.js');
+  ok(/tr\(site\) \{\s*return taFns\.tr\(site\);/.test(taSrc),
+    'bare ta.tr is a SERIES VARIABLE (an unregistered one hands back the function object)');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

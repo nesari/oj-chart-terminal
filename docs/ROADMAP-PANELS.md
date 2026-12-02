@@ -5,7 +5,7 @@
 > چک‌باکس همان فاز در همین فایل پر می‌شود.
 >
 > تاریخ تدوین: ۲۰۲۶-۱۱-۲۴ · نسخهٔ مبنا: **1.9.233** · وضعیت گیت‌ها:
-> `verify 219/219` · `check:e2e 24/24`
+> `verify 220/220` · `check:e2e 24/24`
 >
 > **همهٔ اعداد این سند گیت‌شده‌اند.** هر عددی که به کد اشاره می‌کند (تعداد تب،
 > تعداد ابزار، تعداد متریک، فهرست سوئیت‌های E2E) با
@@ -81,7 +81,7 @@
 
 ### ۱.۴ گیت‌های موجود (نباید قرمز شوند)
 ```
-npm run verify      → 219/219 واحد + mt5 (۲۰ تست) + smoke
+npm run verify      → 220/220 واحد + mt5 (۲۰ تست) + smoke
 npm run check:e2e   → 24/24 سوئیت Playwright
 npm run check:release -- --tag vX.Y.Z   → ۱۹/۱۹
 npm run check:channel                    → کانال آپدیت ناشناس
@@ -1278,12 +1278,42 @@ crosshair روی پنل پنهان می‌پرد. `toggleMaxSub` فقط `_maxSub
 **قاعده:** هر اندیکاتور = یک اسکریپت Pine در `src/core/pine/builtins-catalog.js`
 + یک بلوک در `audit_r303_indicator_math.py`.
 
-## P9-01 · موج ۱ — ۲۵ اندیکاتور (۷ روز)
-ADX/DMI · Aroon · Vortex · TRIX · DPO · CMO · Ultimate Oscillator ·
-Pivot Points (Classic/Fib/Camarilla/Woodie) · ZigZag · Pivot High/Low ·
-Regression Channel · Chaikin Osc/ADL · Force Index · Elder Ray · KST · TSI ·
-RVI · Coppock · Mass Index · Klinger · Balance of Power · Volume Osc ·
-VWMA · McGinley Dynamic · AlMA
+## P9-01 · موج ۱ — ۲۵ اندیکاتور (۷ روز) ✅
+**انجام شد (1.9.268).** ۲۵ اسکریپت Pine در `builtins-catalog.js` (کاتالوگ ۲۷ ⟶ ۵۲):
+ADX/DMI · Aroon · Vortex · TRIX · DPO · Regression Channel · Pivot High/Low ·
+Pivot Points · ZigZag · CMO · TSI · Ultimate Oscillator · KST · RVI · Coppock ·
+Mass Index · Klinger · Balance of Power · Elder Ray · Force Index ·
+Chaikin Oscillator · Volume Oscillator · VWMA · McGinley Dynamic · ALMA.
+
+- [x] بیست‌وپنج اندیکاتور موج ۱ در کاتالوگ، همه اسکریپت واقعی Pine
+
+**🔴 دو باگ موتور که نوشتن این ۲۵ اسکریپت لو داد:** `math.sum(source, length)` در
+Pine **جمع پنجرهٔ لغزان** است، نه جمعِ آرگومان‌ها. موتور فقط فرم جمع را داشت، پس
+`math.sum(close, 5)` روی کلوز ۴۹ عدد **۵۴** می‌داد به‌جای ۲۳۵. Vortex، Ultimate
+Oscillator و Mass Index هر سه روی همین صدا زده می‌شوند — یعنی سه اندیکاتور غلط
+تحویل می‌شدند. دومی: `ta.tr` (بدون پرانتز) یک **متغیر سری** است؛ موتور خودِ تابع
+را برمی‌گرداند و `plot()` روی هر بار `na` می‌گذاشت. همان چیزی که در کورپوس موجود
+(`smartmoney.pine`: `ta.cum(ta.tr)/bar_index`) بی‌صدا صفر بود.
+
+**🔴 anchor پیوت یک سری است، نه رشتهٔ تایم‌فریم:** `ta.pivot_point_levels(type,
+anchor, developing)` انتظار دارد anchor روی **بار شروع دوره** `true` باشد؛ نسخهٔ اول
+رشتهٔ `"D"` می‌داد و دوره هرگز بسته نمی‌شد. ضمناً موتور فقط H/L/C همان بارِ anchor را
+اسنپ‌شات می‌کند، در حالی که پیوت روزانه از **روز کامل‌شدهٔ قبل** ساخته می‌شود؛ پس
+اسکریپت خودش دوره را جمع می‌کند.
+
+**🔴 `type` کلمهٔ کلیدی است:** `type = input.string(...)` کامپایل نمی‌شود
+(`expected type name`) — نام متغیر عوض شد.
+
+**گیت:** `test_round341_indicator_wave.mjs` (۱۷۳) — هر دو باگ موتور با عدد دقیق
+پین شده‌اند، و هر ۲۵ اندیکاتور اتحاد خودش را می‌دهد (DI+ + DI- ≤ ۱۰۰، Aroon در
+۰..۱۰۰، RVI/BOP در ۱-..۱، Mass Index نزدیک ۱، Elder Ray با `Bull − Bear = high −
+low`، پیوت‌ها از H/L/C روز قبل). آدیت `audit_r303_indicator_math.py` از ۲۷ به **۵۲
+اندیکاتور** رسید و **۱۲۹ چک، ۰ یافته** داد.
+
+**اثبات شکستن (دیده شد، هر بار از فایل تمیز):** `math.sum` دوباره جمع آرگومان‌ها ⟶
+۴ قرمز (+۱۱ از راه Vortex)؛ حذف `ta.tr` به‌عنوان سری ⟶ ۱۱ قرمز؛ پنجرهٔ ناقص
+برگردد ⟶ ۱ قرمز؛ `ta.tr` بدون کلوز قبلی ⟶ ۲ قرمز؛ پیوت روز جاری را منتشر کند ⟶
+۴ قرمز؛ `math.abs` در Aroon حذف شود ⟶ ۲ قرمز؛ Bull/Bear جابه‌جا شود ⟶ ۱ قرمز.
 
 ## P9-02 · موج ۲ — ۲۰ اندیکاتور (۷ روز)
 HalfTrend · Chandelier Exit · Squeeze Momentum · SuperTrend AI ·
@@ -1506,7 +1536,7 @@ Auto Fib با ≥۵ سطح.
 - [x] P8-04 UX زیرپنل
 
 ### فاز ۹ — کاتالوگ
-- [ ] P9-01 موج ۱ (۲۵)
+- [x] P9-01 موج ۱ (۲۵)
 - [ ] P9-02 موج ۲ (۲۰)
 - [ ] P9-03 گیت عددی
 

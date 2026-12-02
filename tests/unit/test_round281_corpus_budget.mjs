@@ -168,14 +168,21 @@ for (const f of files) {
      and Linux, which is noise, not a regression. `measureMs` already existed here
      and takes the minimum of several passes for exactly this reason; taking the
      min is the right estimator because a slow pass can only be contamination
-     (interpreter work is deterministic and counted separately above). */
+     (interpreter work is deterministic and counted separately above).
+
+     ROUND341: N raised from 2 to 5. The cheapest corpus script here runs in
+     12-27 ms depending on JIT warm-up, so its own baseline varied 2.2× between
+     runs — measured directly: the true ratio is 1.5-2.1×, but a 12 ms baseline
+     against a 37 ms big pass reads 3.07× and fails. That is the baseline being
+     noisy, not the script being super-linear. More samples cannot make the
+     estimator worse (min only improves), and the whole extra cost is ~2s. */
   {
-    const ts = measureMs(src, smallOf(f), 2);
-    const tb = measureMs(src, smallOf(f) * 2, 2);
+    const ts = measureMs(src, smallOf(f), 5);
+    const tb = measureMs(src, smallOf(f) * 2, 5);
     if (ts != null && tb != null && ts > 8) {
       const tr = tb / ts;
       ok(tr <= 3.0, f + ' stays linear in wall time (ratio <= 3.0)',
-        tr.toFixed(2) + '× (' + Math.round(ts) + '→' + Math.round(tb) + 'ms, best of 2)');
+        tr.toFixed(2) + '× (' + Math.round(ts) + '→' + Math.round(tb) + 'ms, best of 5)');
     } else {
       ok(true, f + ' wall-time ratio skipped (run too short to time reliably)');
     }

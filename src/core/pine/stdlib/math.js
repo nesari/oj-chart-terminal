@@ -67,7 +67,39 @@ const mathFns = {
     }
     return vals.length ? pineNum(Math.max.apply(null, vals)) : NA;
   },
+  /* ROUND341 (TV parity): `math.sum(source, length)` is the SLIDING sum of the
+     last `length` values of `source`, not the addition of its arguments. The
+     engine implemented only the addition form, so every script that used the
+     documented signature got a silently wrong number: `math.sum(close, 5)` on a
+     close of 49 returned 54 (= 49 + 5) where TV returns the 5-bar window sum.
+     Vortex, Ultimate Oscillator and Mass Index all build on this call, so the
+     error would have shipped as three wrong indicators.
+
+     The addition form is kept for the shapes Pine does NOT define as sliding
+     sums (array/matrix flattening, and 3+ arguments, which Pine rejects at
+     compile time but this engine accepted historically). A two-argument call
+     whose first argument is a scalar is unambiguously the sliding form. */
   sum: function (site, ...args) {
+    const scalarSource = !(args[0] && (args[0].__pineArray || args[0].__pineMatrix));
+    if (args.length === 2 && scalarSource) {
+      const len = num(args[1]);
+      if (!isFinite(len)) return NA;
+      const L = Math.trunc(len);
+      /* TV returns na for length < 1 rather than an empty-window zero. */
+      if (L < 1) return NA;
+      if (!site.win || site.winLen !== L) { site.win = []; site.winLen = L; }
+      site.win.push(num(args[0]));
+      if (site.win.length > L) site.win.shift();
+      /* the window advances on every bar; a value only exists once it is full */
+      if (site.win.length < L) return NA;
+      let acc = 0;
+      for (const v of site.win) {
+        /* na poisons the whole window (TV semantics), it is not skipped */
+        if (!isFinite(v)) return NA;
+        acc += v;
+      }
+      return pineNum(acc);
+    }
     let acc = 0;
     for (const a of args) {
       if (a && (a.__pineArray || a.__pineMatrix)) { const s = a.numeric(); for (const v of s) acc += v; }

@@ -10,7 +10,7 @@
 مخزن: `github.com/nesari/oj-chart-terminal` — **public** (از راند ۲۹۳).
 
 ```bash
-npm run verify      # دروازهٔ کامل: 219/219 unit + mt5 + smoke
+npm run verify      # دروازهٔ کامل: 220/220 unit + mt5 + smoke
 npm run check:e2e          # ۲۴ سوئیت Playwright زنده
 npm run check:e2e:panels   # سوئیت‌های نقشهٔ راه (جدا، تا بودجهٔ ۲۰ دقیقه‌ای نشکند)
 npm run check:e2e:ports    # تداخل پورت E2E (پیش‌نیاز شاردبندی)
@@ -90,6 +90,15 @@ npm run release -- --version X.Y.Z   # نسخه + changelog + تگ، همه با
 - **رفع:** قبل از خالی‌کردن بارها، `PineUI.dropPane` و `series.setData([])`. چارت صادقانه خالی می‌شود، سپس دادهٔ جدید و اندیکاتور تازه.
 - **نتیجه:** لاگ همان سشن از **۱۴۵ خط (۱۲۹ خطا)** به **۱۶ خط (۰ خطا)** رسید.
 - **گیت:** `e2e_round301_tf_switch` — تعویض TF و نماد با اندیکاتور. با برگرداندن باگ، `bars=0` با `rows=5000` و `Value is null` بازتولید می‌شود.
+
+### ۲۵ اندیکاتور موج ۱ + دو باگ موتور (راند ۳۴۱ / فاز ۹ P9-01)
+- **`builtins-catalog.js`:** کاتالوگ از ۲۷ به **۵۲** اسکریپت رسید — ADX/DMI، Aroon، Vortex، TRIX، DPO، Regression Channel، Pivot High/Low، Pivot Points، ZigZag، CMO، TSI، Ultimate، KST، RVI، Coppock، Mass Index، Klinger، BOP، Elder Ray، Force Index، Chaikin Osc، Volume Osc، VWMA، McGinley، ALMA.
+- **🔴 `math.sum(src, len)` جمع پنجرهٔ لغزان است، نه جمع آرگومان‌ها:** موتور فقط فرم جمع را داشت، پس `math.sum(close, 5)` روی کلوز ۴۹ عدد ۵۴ می‌داد به‌جای ۲۳۵. Vortex / Ultimate / Mass Index هر سه روی همین صدا زده می‌شوند. فرم آرایه/ماتریس و ۳+ آرگومان دست‌نخورده ماند.
+- **🔴 `ta.tr` بدون پرانتز یک متغیر سری است:** قبلاً خودِ تابع برمی‌گشت و `plot()` روی هر بار `na` می‌گذاشت — `smartmoney.pine` در کورپوس بی‌صدا صفر بود. حالا یک ورودی `taVars` است با site مستقل از فرم صدا‌زده‌شده.
+- **🔴 anchor پیوت یک سری است:** `ta.pivot_point_levels` انتظار `true` روی بار شروع دوره دارد، نه رشتهٔ `"D"`؛ و پیوت روزانه از **روز کامل‌شدهٔ قبل** ساخته می‌شود، پس اسکریپت خودش دوره را جمع می‌کند.
+- **🔴 `type` کلمهٔ کلیدی Pine است:** `type = input.string(...)` با `expected type name` رد می‌شود.
+- **گیت:** `test_round341_indicator_wave.mjs` (۱۷۳) + آدیت ۵۲ اندیکاتور (**۱۲۹ چک، ۰ یافته**). `verify` حالا **۲۲۰** سوئیت.
+- **اثبات شکستن (دیده شد، هر بار از فایل تمیز):** `math.sum` دوباره جمع ⟶ ۴ (+۱۱ از Vortex)؛ حذف `ta.tr` سری ⟶ ۱۱؛ پنجرهٔ ناقص ⟶ ۱؛ `ta.tr` بدون کلوز قبلی ⟶ ۲؛ پیوت روز جاری ⟶ ۴؛ حذف `math.abs` در Aroon ⟶ ۲؛ جابه‌جایی Bull/Bear ⟶ ۱.
 
 ### Maximize زیرپنل + چیدمان لجند (راند ۳۴۰ / فاز ۸ P8-04)
 - **`Manager.toggleMaxSub` + شاخهٔ maximize در `layoutSubPanes` (`manager/pane.js`)، دکمهٔ هر زیرپنل در `indicators-ui.js`، `stRows`/`lg-one-row` برای لجند:** یک اندیکاتور جدا (`pane === 'separate'`) می‌تواند تمام چارت را بگیرد و برگردد؛ لجند هم یک یا دو خط.

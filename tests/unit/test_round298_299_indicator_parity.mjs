@@ -281,17 +281,29 @@ console.log('\n[9] channel bands and histogram colouring');
 /* ---------- 10. the catalog is complete and self-consistent ---------- */
 console.log('\n[10] catalog completeness');
 {
-  ok(BUILTIN_INDICATORS.length === 27, 'exactly 27 built-in indicators', BUILTIN_INDICATORS.length);
+  /* ROUND341 / phase 9: the catalog grew from the original 27 to 52 (wave 1 of
+     the roadmap's indicator catalog). The count is pinned so a silently dropped
+     script is a red gate, and every ORIGINAL type is pinned BY NAME below so a
+     conversion can never quietly lose one. */
+  const WAVE1 = ['adx', 'aroon', 'vortex', 'trix', 'dpo', 'regchannel', 'pivots', 'pivotpoints',
+    'zigzag', 'cmo', 'tsi', 'ultimate', 'kst', 'rvi', 'coppock', 'massindex', 'klinger',
+    'bop', 'elderray', 'forceindex', 'chaikinosc', 'volumeosc', 'vwma', 'mcginley', 'alma'];
+  ok(BUILTIN_INDICATORS.length === 27 + WAVE1.length, 'the catalog holds every original script plus phase-9 wave 1',
+    BUILTIN_INDICATORS.length);
   const types = new Set(BUILTIN_INDICATORS.map((d) => d.type));
-  ok(types.size === 27, 'every type is unique', types.size);
+  ok(types.size === BUILTIN_INDICATORS.length, 'every type is unique', types.size);
   const ids = new Set(BUILTIN_INDICATORS.map((d) => d.id));
-  ok(ids.size === 27 && [...ids].every((i) => i.startsWith('builtin:')), 'every script id is a unique builtin: id');
+  ok(ids.size === BUILTIN_INDICATORS.length && [...ids].every((i) => i.startsWith('builtin:')),
+    'every script id is a unique builtin: id');
 
   const expected = ['sma', 'ema', 'wma', 'hma', 'bollinger', 'donchian', 'keltner', 'envelopes', 'vwap',
     'sar', 'supertrend', 'ichimoku', 'rsi', 'macd', 'stochastic', 'stochrsi', 'willr', 'cci', 'atr',
     'stddev', 'momentum', 'roc', 'awesome', 'volume', 'obv', 'mfi', 'adline'];
   const missing = expected.filter((t) => !types.has(t));
   ok(missing.length === 0, 'all 27 legacy types are covered (no indicator lost in the conversion)', missing);
+
+  const missingNew = WAVE1.filter((t) => !types.has(t));
+  ok(missingNew.length === 0, 'all 25 phase-9 wave-1 indicators are in the catalog', missingNew);
 
   let allCompile = true;
   for (const d of BUILTIN_INDICATORS) {

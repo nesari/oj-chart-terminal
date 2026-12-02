@@ -271,7 +271,7 @@ def main():
                 timeout=45000)
             page.wait_for_timeout(1200)
 
-            print('  -- 1. all 27 built-ins run on the Pine engine --')
+            print('  -- 1. every built-in runs on the Pine engine --')
             r = page.evaluate(ALL_JS)
             bad = []
             for row in r['out']:
@@ -280,7 +280,12 @@ def main():
                 pane_ok = (row.get('sub') is True) if row.get('pane') == 'separate' else (row.get('sub') is False)
                 if not fine or not pane_ok:
                     bad.append(row)
-            check('27 indicators were exercised', len(r['out']) == 27, len(r['out']))
+            # ROUND341: the catalog is no longer the fixed 27 the round was written
+            # against (phase 9 added 25). Pin the count to what the DIALOG offers so
+            # a new script cannot be silently skipped, and still prove the original
+            # 27 are all exercised below.
+            check('every catalog indicator was exercised (52)',
+                  len(r['out']) == 52, len(r['out']))
             check('every built-in runs on the engine and paints', not bad, bad[:4])
             check('an overlay indicator stays on the price pane',
                   all(not x.get('sub') for x in r['out'] if x.get('pane') == 'main'),
