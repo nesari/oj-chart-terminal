@@ -527,6 +527,39 @@ import { createPane } from './pane.js';
     U.lsSet('mt5_styles_' + App.layout, App.panes.map((p) => p.style));
   }
 
+  /* ROUND339 (P8-03): the price-scale choice is part of the chart state, so it rides
+     with the pane record. Without this a logarithmic or inverted axis (and its
+     margins) silently reverted on every reload. */
+  function scaleRecord(p) {
+    if (!p) return undefined;
+    const margins = p.scaleMargins;
+    return {
+      log: p.logScale === true,
+      pct: p.pctScale === true,
+      invert: p.invertScale === true,
+      margins: (margins && isFinite(margins.top) && isFinite(margins.bottom))
+        ? { top: margins.top, bottom: margins.bottom } : undefined,
+    };
+  }
+
+  /* Put a persisted scale record back on a freshly created pane. LWC keeps the mode
+     and margins on the price scale, while the pane FLAGS are what `history.js` re-reads
+     on every setData — so both are restored here, in one place. */
+  function applyScaleRecord(pane, s) {
+    if (!pane || !s) return;
+    pane.logScale = s.log === true;
+    pane.pctScale = s.pct === true;
+    pane.invertScale = s.invert === true;
+    if (s.margins) pane.scaleMargins = { top: s.margins.top, bottom: s.margins.bottom };
+    const mode = pane.pctScale ? 2 : (pane.logScale ? 1 : 0);
+    try {
+      const opts = { mode, invertScale: pane.invertScale };
+      if (s.margins) opts.scaleMargins = { top: s.margins.top, bottom: s.margins.bottom };
+      pane.chart.priceScale('right').applyOptions(opts);
+      pane.chart.priceScale('left').applyOptions(opts);
+    } catch (e) { Log.debug('chart', 'scale restore failed', e); }
+  }
+
   /* last charts state (per pane symbol/tf/style) — restored on boot, written by
      Save Layout on load; TV-like "reopen the app where you left off".
      Autosave (Save Layout menu) can turn this automatic persistence off. */
@@ -538,6 +571,7 @@ import { createPane } from './pane.js';
       /* round 27: the per-chart indicator instances persist with the layout
          (round 31: the per-instance style overrides ride along too) */
       panes: App.panes.map((p) => ({ symbol: p.symbol, tf: p.tf, style: p.style,
+        scale: scaleRecord(p),
         indicators: (p.indicators || []).map((i) => ({ type: i.type, params: i.params, colors: i.colors,
           style: (i.style && typeof i.style === 'object') ? i.style : undefined,
           /* round 33: the user-resized pane height rides along */
@@ -957,6 +991,7 @@ import { createPane } from './pane.js';
        mapping (symbol/tf/style only) silently DROPPED every indicator when
        the user switched single chart -> multi chart (reported in round 31) */
     const prev = App.panes.map((p) => ({ symbol: p.symbol, tf: p.tf, style: p.style,
+      scale: scaleRecord(p),
       indicators: (p.indicators || []).map((i) => ({ type: i.type, params: i.params, colors: i.colors,
         style: (i.style && typeof i.style === 'object') ? i.style : undefined,
         frac: (typeof i.frac === 'number' && isFinite(i.frac) && i.frac > 0) ? i.frac : undefined,
@@ -988,6 +1023,8 @@ import { createPane } from './pane.js';
         ? savedStyles[i]
         : (keep && keep.style && App.STYLES.some((s) => s.id === keep.style) ? keep.style : App.style);
       const pane = createPane(grid, symbol, tf, style);
+      /* ROUND339 (P8-03): restore the chart's price-scale choice with the pane. */
+      if (keep && keep.scale) applyScaleRecord(pane, keep.scale);
       /* ROUND299: restore this chart's indicator instances. Built-ins are Pine
          scripts now, so a saved legacy record is MIGRATED into a Pine instance
          (its Pine twin is created by IndicatorsUI's sync on first recompute);

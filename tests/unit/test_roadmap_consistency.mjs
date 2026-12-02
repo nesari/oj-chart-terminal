@@ -513,6 +513,31 @@ function num(s) {
     'the cache is bounded');
   ok(/time-weighted/.test(vpoSrc), 'the no-volume case is LABELLED on the canvas');
 
+  /* ROUND339 (roadmap P8-03): the price-scale menu + the status line. */
+  const smSrc = read('src/renderer/js/chart/scale-menu.js');
+  ok(/if \(p\.pctScale\) return 'percent';/.test(smSrc) && /if \(p\.logScale\) return 'log';/.test(smSrc),
+    'the scale mode is read from the pane FLAGS (one source of truth)');
+  ok(/id: 'invert', label: 'Invert scale', kind: 'toggle'/.test(smSrc),
+    'invert is its OWN toggle, not an exclusive mode');
+  ok(/p\.logScale = id === 'log';[\s\S]{0,200}p\.pctScale = id === 'percent';/.test(smSrc),
+    'choosing a mode clears the other flag');
+  const tbSrc = read('src/renderer/js/chart/toolbar.js');
+  ok(/Toolbar\.applyScale = function/.test(tbSrc),
+    'the menu and the toolbar buttons share ONE applier');
+  ok(/invertScale: chg\.invert/.test(tbSrc),
+    'invert uses the price-scale option (reversing time would invert the wrong axis)');
+  ok(!/setVisibleLogicalRange\(\{ from: lr\.to/.test(tbSrc),
+    'invert does not reverse the visible time range');
+  const rdSrc = read('src/renderer/js/chart/manager/render.js');
+  ok(/scale: scaleRecord\(p\)/.test(rdSrc) && /applyScaleRecord\(pane, keep\.scale\)/.test(rdSrc),
+    'the scale choice persists with the pane and is restored');
+  const sfSrc = read('src/renderer/js/chart/status-fields.js');
+  ok(/\{ id: 'spread'[^}]*def: true/.test(sfSrc),
+    'the status-line spread default matches settings.js (an absent key means ON)');
+  const setSrc = read('src/renderer/js/chart/settings.js');
+  ok(/StatusFields\.isOn\(Settings\.conf, f\.id\)/.test(setSrc),
+    'the last status-line field cannot be turned off (one guard, in Settings.set)');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

@@ -17,6 +17,9 @@ import { Alerts } from '../panels/alerts.js';
 import { Replay } from '../panels/replay.js';
 import { RightPanel } from '../ui/rightpanel.js';
 import { buildEditor, buildMessageField } from '../panels/alert-editor.js'; /* ROUND317 */
+import * as ScaleMenu from './scale-menu.js';           /* ROUND339 (P8-03) */
+import * as StatusFields from './status-fields.js';
+import { Log } from '../../../core/logger.js';
 
 const Toolbar = {};
 
@@ -570,6 +573,100 @@ const Toolbar = {};
       if (s) styleBtn.innerHTML = icon(s.icon);
     }
     if (Toolbar.layoutTopbar) Toolbar.layoutTopbar();
+  };
+
+  /* Apply a scale change to one pane. ONE path for the axis menu, the toolbar
+     buttons and the boot restore, so the flags, the engine and the persisted layout
+     cannot drift apart. */
+  Toolbar.applyScale = function (chg, pane) {
+    if (!chg || !pane) return;
+    const mode = pane.pctScale ? 2 : (pane.logScale ? 1 : 0);
+    try {
+      if (chg.mode) {
+        pane.chart.priceScale('right').applyOptions({ mode });
+        pane.chart.priceScale('left').applyOptions({ mode });
+      }
+      if (chg.margins) {
+        pane.chart.applyOptions({
+          rightPriceScale: { scaleMargins: chg.margins },
+          leftPriceScale: { scaleMargins: chg.margins },
+        });
+      }
+      if (chg.invert !== undefined) {
+        /* LWC 4.2 supports invertScale on the price scale, so flip the PRICE axis
+           directly (reversing the time range would invert time, not price). */
+        pane.chart.priceScale('right').applyOptions({ invertScale: chg.invert });
+        pane.chart.priceScale('left').applyOptions({ invertScale: chg.invert });
+      }
+      if (chg.auto !== undefined) {
+        pane.chart.priceScale('right').applyOptions({ autoScale: chg.auto });
+      }
+    } catch (e) { Log.debug('chart', 'scale apply failed', e); }
+  };
+
+  /* ---------- price-scale context menu (ROUND339 / P8-03) ----------
+     Right-click ON the price axis. The options come from the model in `scale-menu.js`
+     (so the menu cannot disagree with the flags), and each choice is applied through
+     `applyScale`, which is the only place that knows how to repaint a scale. */
+  Toolbar.openScaleMenu = function (x, y, pane) {
+    const P = pane || App.activePane;
+    if (!P) return;
+    popupAt(x, y, (p) => {
+      U.el('div', 'pu-title', p).textContent = 'Price scale';
+      for (const group of ScaleMenu.items(P)) {
+        U.el('div', 'pu-title', p).textContent = group.title;
+        for (const it of group.items) {
+          const b = U.el('button', 'pu-item', p);
+          b.innerHTML = `<span class="ic">${icon(it.checked ? 'check' : 'circle')}</span>`
+            + `<span>${it.label}</span>`;
+          if (it.checked) b.classList.add('hl');
+          if (it.disabled) b.disabled = true;
+          b.addEventListener('click', () => {
+            ScaleMenu.choose(P, it.id, (chg) => {
+              Toolbar.applyScale(chg, P);
+              try { Manager.persistPanes(); } catch (e) {}
+            });
+            closePopup();
+            /* keep the toolbar's log/% buttons in step with the menu */
+            const lg = document.getElementById('scale-log-btn');
+            const pc = document.getElementById('scale-pct-btn');
+            const m = ScaleMenu.modeOf(P);
+            if (lg) lg.classList.toggle('on', m === 'log');
+            if (pc) pc.classList.toggle('on', m === 'percent');
+          });
+        }
+      }
+    });
+  };
+
+  /* ---------- status-line fields (ROUND339 / P8-03) ---------- */
+  Toolbar.openStatusFields = function (x, y) {
+    popupAt(x, y, (p) => {
+      U.el('div', 'pu-title', p).textContent = 'Status line fields';
+      const S = Settings ? Settings.conf : {};
+      for (const it of StatusFields.items(S, {})) {
+        const b = U.el('button', 'pu-item', p);
+        b.innerHTML = `<span class="ic">${icon(it.checked ? 'check' : 'circle')}</span>`
+          + `<span>${it.label}</span>`;
+        if (it.checked) b.classList.add('hl');
+        b.addEventListener('click', () => {
+          const r = StatusFields.toggle(S, it.id);
+          if (r.refused) {
+            UI.toast('Keep at least one field on the status line', '');
+          } else {
+            /* write every key through the settings layer so persistence and the
+               repaint use the app's one path. NOTE the argument order: set(key, val). */
+            for (const f of StatusFields.FIELDS) {
+              if (r.settings[f.key] !== undefined && r.settings[f.key] !== Settings.conf[f.key]) {
+                try { Settings.set(f.key, r.settings[f.key]); } catch (e) {}
+              }
+            }
+          }
+          closePopup();
+          for (const pn of App.panes) { try { Manager.updateLegend(pn); } catch (e) {} }
+        });
+      }
+    });
   };
 
   /* ---------- volume profile overlay (ROUND338 / P8-02) ----------
@@ -2087,19 +2184,29 @@ export { Snapshot };
     });
     const logBtn = document.getElementById('scale-log-btn');
     const pctBtn = document.getElementById('scale-pct-btn');
+    /* ROUND339 (P8-03): both buttons now go through `ScaleMenu` + `applyScale`, the
+       same path as the axis menu. They used to set the ENGINE mode and leave
+       `pane.logScale` untouched — so the chart was logarithmic, the new menu read it
+       as linear, and a reload dropped the scale entirely. */
     logBtn.addEventListener('click', () => {
       if (!App.activePane) return;
-      const ps = App.activePane.chart.priceScale('right');
-      const on = ps.options().mode === 1;
-      for (const p of App.panes) p.chart.priceScale('right').applyOptions({ mode: on ? 0 : 1 });
-      logBtn.classList.toggle('on', !on);
+      const target = ScaleMenu.modeOf(App.activePane) === 'log' ? 'linear' : 'log';
+      for (const pn of App.panes) {
+        ScaleMenu.choose(pn, target, (chg) => Toolbar.applyScale(chg, pn));
+      }
+      logBtn.classList.toggle('on', target === 'log');
+      if (pctBtn) pctBtn.classList.toggle('on', target === 'percent');
+      try { Manager.persistPanes(); } catch (e) {}
     });
     pctBtn.addEventListener('click', () => {
       if (!App.activePane) return;
-      const ps = App.activePane.chart.priceScale('right');
-      const on = ps.options().mode === 2;
-      for (const p of App.panes) p.chart.priceScale('right').applyOptions({ mode: on ? 0 : 2 });
-      pctBtn.classList.toggle('on', !on);
+      const target = ScaleMenu.modeOf(App.activePane) === 'percent' ? 'linear' : 'percent';
+      for (const pn of App.panes) {
+        ScaleMenu.choose(pn, target, (chg) => Toolbar.applyScale(chg, pn));
+      }
+      pctBtn.classList.toggle('on', target === 'percent');
+      if (logBtn) logBtn.classList.toggle('on', target === 'log');
+      try { Manager.persistPanes(); } catch (e) {}
     });
     /* ROUND338 (P8-02): the volume profile button; the popup holds the settings and
        the overlay paints itself on the canvas. */

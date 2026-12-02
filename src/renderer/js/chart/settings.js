@@ -17,6 +17,7 @@ import { Theme } from '../core/theme.js';
 import { App } from '../../../core/state.js';
 import { Manager } from './manager.js';
 import { Toolbar } from './toolbar.js';
+import * as StatusFields from './status-fields.js'; /* ROUND339 (P8-03) */
 
 const DEFAULTS = {
     /* --- Symbol / Candles --- */
@@ -87,6 +88,11 @@ const DEFAULTS = {
        read them; the real toggles are scaleLines / scaleText, and the
        price-line painter is `Manager.applyPriceLines`). */
   };
+
+  /* ROUND339 (P8-03): the status-line fields that must not ALL be off. The list is
+     the renderer's own set (layout.js::updateLegend reads exactly these). */
+  const STATUS_LINE_KEYS = ['stBarTime', 'stValues', 'stBarChange', 'stVolume',
+    'stLastDayChange', 'stSpread'];
 
   /* merge saved over defaults; migrate legacy keys */
   function load() {
@@ -196,6 +202,23 @@ const DEFAULTS = {
        never reset it. Surfaced loudly instead of silently diverging. */
     if (DEFAULTS[key] === undefined) {
       try { Log.warn('chart', 'settings key has no factory default', { key }); } catch (e) {}
+    }
+    /* ROUND339 (roadmap P8-03): the status line must never be emptied. A row with
+       every field off renders blank, which reads as a bug, and the user who just
+       switched the last one off has no hint about how to get it back. The guard lives
+       HERE rather than in the dialog because this is the one function every caller
+       goes through (the dialog, the new menu, and any future one).
+
+       The on/off test is `StatusFields.isOn`, which carries each field's REAL default
+       and the renderer's own rule (`!== false` for most, truthy for volume/day-change).
+       A second, local version of that rule is how a menu ends up disagreeing with the
+       chart it describes — the trap this round exists to close. */
+    if (val === false && STATUS_LINE_KEYS.includes(key)) {
+      const others = StatusFields.FIELDS.filter((f) => f.key !== key && StatusFields.isOn(Settings.conf, f.id));
+      if (!others.length) {
+        try { Log.info('chart', 'status line kept alive: refusing to turn off the last field', { key }); } catch (e) {}
+        return;
+      }
     }
     Settings.conf[key] = val;
     persist();

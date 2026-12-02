@@ -149,6 +149,30 @@ import { loadBars, loadOlder } from './history.js';
     const paxLive = U.el('div', 'pax-live', root);
     paxLive.style.display = 'none';
     const paxAdd = U.el('button', 'pax-add', root);
+    /* ROUND339 (roadmap P8-03): a right-click ON the price axis opens the scale menu.
+       The axis strip is the right-hand column of the pane; a click there is otherwise
+       dead, so this is the natural home for every scale option. Bound on the ROOT with
+       a hit test against the axis width, because the axis is a canvas the library owns
+       and does not expose as an element. */
+    try {
+      const onCtx = (ev) => {
+        try {
+          const r = pane.mainWrap ? pane.mainWrap.getBoundingClientRect() : root.getBoundingClientRect();
+          let aw = 60;
+          try { aw = pane.chart.priceScale('right').width() || aw; } catch (e) {}
+          const inAxis = ev.clientX >= (r.right - aw - 2) && ev.clientX <= r.right + 2
+            && ev.clientY >= r.top && ev.clientY <= r.bottom;
+          if (!inAxis) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (Manager.setActive) Manager.setActive(pane);
+          if (typeof Toolbar !== 'undefined' && Toolbar.openScaleMenu) {
+            Toolbar.openScaleMenu(ev.clientX, ev.clientY, pane);
+          }
+        } catch (e) {}
+      };
+      root.addEventListener('contextmenu', onCtx, true);
+    } catch (e) {}
     paxAdd.style.display = 'none';
     paxAdd.innerHTML = icon('plus');
     paxAdd.title = 'Trade / alert at this price';
