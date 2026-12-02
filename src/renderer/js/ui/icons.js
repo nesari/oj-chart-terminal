@@ -42,6 +42,9 @@ const S = (inner, vb) =>
     /* annotation */
     text: S('<path d="M5.5 6.5V5h13v1.5M12 5v14M9.5 19h5"/>'),
     note: S('<path d="M7 3.5h10v17l-5-3.6-5 3.6z"/>'),
+    /* ROUND343 / P10-01 */
+    image: S('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="8.6" cy="9.4" r="1.6" fill="currentColor" stroke="none"/><path d="M4.5 16.2l4.6-4.6 3.2 3.2 2.6-2.6 4.6 4.6"/>'),
+    sticker: S('<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="M3.5 9.5h17M3.5 13.5h17M9.2 5.5v13M14.8 5.5v13"/>'),
     /* ROUND248 (TV parity): Icons category button */
     emoji: S('<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none"/><path d="M8.5 14.5a4.5 4.5 0 007 0"/>'),
     measure: S('<path d="M3.9 15.4L15.4 3.9l4.7 4.7L8.6 20.1z"/><path d="M6.7 12.6l1.5 1.5M9.6 9.7l1.5 1.5M12.5 6.8l1.5 1.5"/>'),

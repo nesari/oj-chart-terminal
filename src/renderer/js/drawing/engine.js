@@ -19,6 +19,7 @@ import { Manager } from '../chart/manager.js';
 import { UI } from './ui.js';
 import { Alerts } from '../panels/alerts.js'; /* ROUND51: alert select/drag/delete */
 import { sessionRegions } from '../../../core/session-math.js'; /* ROUND90: session axis region cut */
+import { Images } from './images.js'; /* ROUND343: image payload policy */
 
 const HIT = 7;
   const MAGNET_PX = 7; // TV weak magnet: snap only within this pixel radius
@@ -2257,5 +2258,110 @@ const HIT = 7;
       }
     }
   }
+
+  /* -----------------------------------------------------------------------
+     ROUND343 / P10-01 — inserting an image as a drawing.
+  
+     The payload policy lives in ./images.js (pure and unit-tested). What lives
+     here is the part that needs the DOM: reading a File, decoding it to learn
+     its aspect ratio, and refusing with a message a caller can show.
+
+     Two entry points because they fail differently:
+       - insertImageFile(file)  — a picker or a drop, the common path.
+       - insertImageData(url)   — an already-encoded payload (paste, clone).
+     Both go through the SAME validation, so a paste cannot bypass the ceiling.
+     ----------------------------------------------------------------------- */
+
+  Engine.readImageFile = function (file) {
+    return new Promise((resolve) => {
+      if (!file) { resolve({ ok: false, reason: 'no file' }); return; }
+      if (!/^image\//i.test(file.type || '')) {
+        resolve({ ok: false, reason: 'that file is not an image (' + (file.type || 'unknown type') + ')' });
+        return;
+      }
+      let reader = null;
+      try { reader = new FileReader(); } catch (e) { resolve({ ok: false, reason: 'this build cannot read files' }); return; }
+      reader.onerror = () => resolve({ ok: false, reason: 'the image could not be read' });
+      reader.onload = () => resolve({ ok: true, dataUrl: String(reader.result || '') });
+      try { reader.readAsDataURL(file); } catch (e) { resolve({ ok: false, reason: 'the image could not be read' }); }
+    });
+  };
+
+  /* the natural size of a data URL, so the first paint has the right aspect */
+  Engine.imageSize = function (dataUrl) {
+    return new Promise((resolve) => {
+      try {
+        const img = new Image();
+        img.onload = () => resolve({ w: img.naturalWidth || 0, h: img.naturalHeight || 0 });
+        img.onerror = () => resolve({ w: 0, h: 0 });
+        img.src = dataUrl;
+      } catch (e) { resolve({ w: 0, h: 0 }); }
+    });
+  };
+
+  /**
+   * Validate and place an encoded image at a chart point.
+   * @returns {Promise<{ok:true, drawing:object}|{ok:false, reason:string}>}
+   */
+  Engine.prototype.insertImageData = async function (dataUrl, at) {
+    /* the ONE gate: size, format, and the total layout budget */
+    const verdict = Images.accept(dataUrl, (App.drawings && App.drawings.data) || {});
+    if (!verdict.ok) return verdict;
+
+    const pane = this.pane;
+    let pt = at;
+    if (!pt) {
+      /* anchor at the last bar, inset from the top: the same place a chart
+         screenshot would be dropped, and never off-screen. The price comes from
+         the pane's own coordinate converter so this works on a log/percent axis
+         too, instead of assuming a linear mapping. */
+      const bars = pane.bars || [];
+      const last = bars.length ? bars[bars.length - 1] : null;
+      const v = this.view();
+      if (last) {
+        pt = { t: last.time, p: v.pOf(Math.round((v.mainH || v.ph) * 0.25)) };
+      } else {
+        pt = { t: Math.floor(Date.now() / 1000), p: 0 };
+      }
+    }
+
+    const d = { type: 'image', points: [pt], opts: App.drawings.defaultOpts('image') };
+    d.opts.image = dataUrl;
+    const dim = await Engine.imageSize(dataUrl);
+    if (dim.w > 0 && dim.h > 0) {
+      /* seed the aspect ratio so the very first paint is not a placeholder box */
+      d.opts.imageH = 120;
+      d.opts.imageW = Math.round(120 * (dim.w / dim.h));
+      d.opts.imageAspect = dim.w / dim.h;
+    }
+    App.drawings.add(pane.symbol, d);
+    App.selection = { pane, d };
+    if (UI.onSelectionChanged) UI.onSelectionChanged();
+    return { ok: true, drawing: d };
+  };
+
+  Engine.prototype.insertImageFile = async function (file, at) {
+    const read = await Engine.readImageFile(file);
+    if (!read.ok) return read;
+    return this.insertImageData(read.dataUrl, at);
+  };
+
+  /* Drag-and-drop onto the chart. Bound once per program (not per pane): the
+     drop lands on whichever pane the pointer is over, which is the pane whose
+     canvas receives it — so we simply resolve `this` from the event target's
+     owning pane. */
+  Engine.prototype.dropImageOn = async function (dataTransfer, x, y) {
+    let file = null;
+    try {
+      const items = dataTransfer && dataTransfer.files;
+      if (items && items.length) {
+        for (const f of items) if (/^image\//i.test(f.type || '')) { file = f; break; }
+      }
+    } catch (e) { /* a synthetic DataTransfer may be unreadable */ }
+    if (!file) return { ok: false, reason: 'no image in that drop' };
+    let at = null;
+    try { at = this.snap(x, y); } catch (e) { at = null; }
+    return this.insertImageFile(file, at);
+  };
 
 export { Engine };

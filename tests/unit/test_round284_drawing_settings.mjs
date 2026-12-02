@@ -80,9 +80,11 @@ const FILL = ['fill', 'fillColor', 'fillOpacity'];
 const TEXT_TAB = ['text', 'italic', 'bold', 'fontSize', 'textColor', 'textVAlign', 'textHAlign', 'textalign', 'align'];
 /* options the ENGINE writes while the user drags, not dialog fields:
    `ctrls` = bend controls for curves, `stop` = posforecast's dragged stop
-   level (ROUND289). Both are produced by gestures, so no dialog must expose
-   them — but the painter legitimately reads them back. */
-const IGNORE = new Set(['vis', 'ctrls', 'stop']);
+   level (ROUND289), `imageW` = the image's resized width (ROUND343: the
+   bottom-right handle writes it, and deriving it from a number field would
+   fight the aspect-ratio lock). All are produced by gestures, so no dialog must
+   expose them - but the painter legitimately reads them back. */
+const IGNORE = new Set(['vis', 'ctrls', 'stop', 'imageW']);
 
 function covers(item) {
   const out = new Set();

@@ -126,7 +126,10 @@ UI.closeActiveSettings = function (commit) {
          engine-complete but unreachable from any menu (dead since r69) — TV
          lists its annotations next to the shapes. Ids/settings/favorites
          untouched, so stored drawings and stars keep working. */
-      { title: 'Annotations', tools: ['text', 'note', 'callout', 'flagmark', 'arrowmarkl', 'arrowmarkr'] },
+      { title: 'Annotations', tools: ['text', 'note', 'sticker', 'callout', 'flagmark', 'arrowmarkl', 'arrowmarkr'] },
+      /* ROUND343 / P10-01: an image is a drawing, so it belongs with the
+         annotations rather than in a settings panel. */
+      { title: 'Media', tools: ['image'] },
     ] },
     /* ROUND248 (TV parity): the 8th category — Icons (emoji). One
        single-click tool; the glyph grid lives in its Style tab. Placed

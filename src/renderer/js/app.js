@@ -41,6 +41,9 @@ import { TOOLS as DrawTools } from './drawing/tools.js';
    (Gann / Risk-Reward groups had zero rows). No other wiring needed. */
 import './drawing/tools2.js';
 import { UI } from './drawing/ui.js';
+import { Engine as DrawEngine } from './drawing/engine.js';
+import { Images as DrawImages } from './drawing/images.js';
+import { Sticker as DrawSticker } from './drawing/sticker.js';
 import { Watchlist } from './panels/watchlist.js';
 import { WatchlistLists as Watchlists } from './panels/watchlist-lists.js';
 import * as AlertDelivery from './panels/alert-delivery.js';
@@ -495,6 +498,10 @@ function boot() {
       Shortcuts,
       /* ROUND310: the named watchlists, so the E2E can drive them directly. */
       Watchlists,
+      /* ROUND343 / P10-01: the drawing engine + the two new payload modules.
+         Exposed so the E2E can insert an image, read the storage policy and
+         normalise a pasted table without reaching into module internals. */
+      Drawing: { Engine: DrawEngine, Images: DrawImages, Sticker: DrawSticker, TOOLS: DrawTools },
       /* ROUND316: the delivery channels (webhook/telegram/desktop). */
       alertDelivery: AlertDelivery,
       /* ROUND319: the order ladder, so the E2E can drive it. */

@@ -418,6 +418,21 @@ const TF = [
       text: '',
     },
     note: { color: '#f7c948', fontSize: 11, text: '' },
+    /* ROUND343 / P10-01: image and sticker. Kept in sync with the pure default
+       builders in drawing/images.js and drawing/sticker.js — the unit gate
+       compares the two so a field added in one place cannot go missing here. */
+    image: {
+      color: '#2962ff', width: 1, style: 'solid',
+      image: '', imageName: '', imageH: 120, imageW: 0, keepAspect: true,
+      opacityVal: 1, border: false, text: '',
+    },
+    sticker: {
+      color: '#2962ff', width: 1, style: 'solid',
+      text: '', grid: false, gridColor: '#363a45',
+      bg: true, bgColor: '#1b1f2b', fillOpacity: 0.9,
+      textColor: '#d1d4dc', fontSize: 12, align: 'left',
+      bold: false, italic: false,
+    },
     measure: {
       /* TV measure (round 21): one colour for the box + markers, translucent
          fill, label chip and direction arrows can be toggled */

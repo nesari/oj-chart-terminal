@@ -13,6 +13,7 @@ import { icon } from '../ui/icons.js';
 import { TZ } from '../../../core/timezone.js';
 import { Theme } from '../core/theme.js';
 import { App } from '../../../core/state.js';
+import { Sticker } from './sticker.js';
 
 const HIT = 7;
 
@@ -1120,6 +1121,237 @@ const HIT = 7;
       };
     },
     dragHandle(v, d, i, pt) { d.points[i] = { t: pt.t, p: pt.p }; },
+  };
+
+  /* ---------------- ROUND343 / P10-01: image + sticker ----------------
+     Both are 1-point tools anchored at the top-left of a box, like Text, so every
+     existing behaviour (selection, drag, clone, the object tree, the layout
+     snapshot) works without new plumbing. The PURE parts — the size policy and
+     the grid geometry — live in ./images.js and ./sticker.js; only painting and
+     hit-testing are here. */
+
+  /* Lazily decoded image cache. Keyed by the data URL itself (a drawing carries
+     the whole payload), and bounded: a user can drop dozens of drawings and each
+     decoded bitmap costs real memory on top of the string. */
+  const IMG_CACHE = new Map();
+  const IMG_CACHE_MAX = 12;
+
+  function imageOf(d) {
+    const src = d && d.opts && d.opts.image;
+    if (!src) return null;
+    let entry = IMG_CACHE.get(src);
+    if (entry) {
+      /* LRU: touch on read so a drawing the user is looking at is not evicted */
+      IMG_CACHE.delete(src);
+      IMG_CACHE.set(src, entry);
+      return entry;
+    }
+    entry = { img: null, failed: false };
+    try {
+      const img = new Image();
+      img.onload = () => { entry.img = img; };
+      img.onerror = () => { entry.failed = true; };
+      img.src = src;
+      entry.img = img.complete && img.naturalWidth ? img : null;
+    } catch (e) { entry.failed = true; }
+    IMG_CACHE.set(src, entry);
+    while (IMG_CACHE.size > IMG_CACHE_MAX) IMG_CACHE.delete(IMG_CACHE.keys().next().value);
+    return entry;
+  }
+
+  /* The painted box. Width follows the decoded aspect ratio when the drawing has
+     not been resized by hand (`imageW` is 0 until the user drags the handle), so
+     a wide screenshot is not squashed into a square. */
+  function imageBox(v, d) {
+    const x = v.xOf(d.points[0].t), y = v.yOf(d.points[0].p);
+    const h = Math.max(16, Math.round(d.opts.imageH || 120));
+    let w = Number(d.opts.imageW) || 0;
+    if (!(w > 0)) {
+      const e = imageOf(d);
+      const nw = e && e.img ? (e.img.naturalWidth || 0) : 0;
+      const nh = e && e.img ? (e.img.naturalHeight || 0) : 0;
+      w = (nw > 0 && nh > 0) ? Math.round(h * (nw / nh)) : Math.round(h * 1.5);
+    }
+    return { x, y, w, h };
+  }
+
+  TOOLS.image = {
+    name: 'Image', icon: 'image', pts: 1,
+    draw(v, d, sel) {
+      const ctx = v.ctx;
+      const b = imageBox(v, d);
+      const e = imageOf(d);
+      ctx.save();
+      ctx.setLineDash([]);
+      const alpha = typeof d.opts.opacityVal === 'number' ? U.clamp(d.opts.opacityVal, 0.05, 1) : 1;
+      ctx.globalAlpha = alpha;
+      if (e && e.img) {
+        try { ctx.drawImage(e.img, b.x, b.y, b.w, b.h); } catch (err) { /* bad payload */ }
+      } else {
+        /* A drawing whose payload is missing or undecodable must say so ON the
+           chart. Painting nothing makes it invisible and unselectable-looking,
+           and the user's only clue would be a legend row that does nothing. */
+        ctx.fillStyle = 'rgba(30,34,45,.85)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = e && e.failed ? '#ef5350' : '#434651';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+        ctx.fillStyle = e && e.failed ? '#ef5350' : '#787b86';
+        ctx.font = '11px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(e && e.failed ? 'image unavailable' : 'loading image',
+          b.x + b.w / 2, b.y + b.h / 2);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+      }
+      ctx.globalAlpha = 1;
+      if (d.opts.border) {
+        ctx.strokeStyle = d.opts.color || '#2962ff';
+        ctx.lineWidth = d.opts.width || 1;
+        ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      }
+      if (sel) {
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(150,153,165,.7)';
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+      }
+      drawAnnotation(v, d, b.x + 6, b.y + b.h + 14);
+      ctx.restore();
+    },
+    handles(v, d) {
+      const b = imageBox(v, d);
+      /* two handles: move (top-left) and resize (bottom-right), which is what
+         the tool's 1-point anchor cannot express on its own */
+      return [[b.x, b.y], [b.x + b.w, b.y + b.h]];
+    },
+    hitBody(v, d) {
+      return (x, y) => {
+        const b = imageBox(v, d);
+        return x >= b.x - 3 && x <= b.x + b.w + 3 && y >= b.y - 3 && y <= b.y + b.h + 3;
+      };
+    },
+    dragHandle(v, d, i, pt) {
+      if (i === 0) { d.points[0] = { t: pt.t, p: pt.p }; return; }
+      const b = imageBox(v, d);
+      const x = v.xOf(pt.t), y = v.yOf(pt.p);
+      const w = Math.max(16, x - b.x), h = Math.max(16, y - b.y);
+      d.opts.imageH = Math.round(h);
+      if (d.opts.keepAspect !== false) {
+        const e = imageOf(d);
+        const nw = e && e.img ? (e.img.naturalWidth || 0) : 0;
+        const nh = e && e.img ? (e.img.naturalHeight || 0) : 0;
+        d.opts.imageW = (nw > 0 && nh > 0) ? Math.round(h * (nw / nh)) : Math.round(w);
+      } else {
+        d.opts.imageW = Math.round(w);
+      }
+    },
+  };
+
+  /* ---------------- sticker: text with a cell grid ---------------- */
+  function stickerBox(v, d) {
+    const ctx = v.ctx;
+    const fs = isFinite(d.opts.fontSize) ? U.clamp(Math.round(d.opts.fontSize), 8, 28) : 12;
+    const text = String(d.opts.text || '');
+    if (!d.opts.grid) {
+      /* a plain sticker is the text tool with a different default look, so it
+         reuses the exact same geometry */
+      return textBox(v, d);
+    }
+    const norm = Sticker.normalize(text);
+    ctx.save();
+    ctx.font = `${fs}px "Segoe UI", Arial, sans-serif`;
+    const measure = (s) => ctx.measureText(s).width;
+    const edges = Sticker.columnEdges(norm.rows, measure, 6);
+    ctx.restore();
+    const lh = fs + 6;
+    return {
+      x: v.xOf(d.points[0].t),
+      y: v.yOf(d.points[0].p),
+      w: Math.max(24, edges[edges.length - 1]),
+      h: Math.max(lh, norm.rows.length * lh + 6),
+      fs, lh, edges, rows: norm.rows,
+    };
+  }
+
+  TOOLS.sticker = {
+    name: 'Sticker / Table', icon: 'sticker', pts: 1,
+    draw(v, d, sel) {
+      const ctx = v.ctx;
+      const b = stickerBox(v, d);
+      ctx.save();
+      ctx.setLineDash([]);
+      const fs = b.fs || (d.opts.fontSize || 12);
+      ctx.font = `${d.opts.italic ? 'italic ' : ''}${d.opts.bold ? '700 ' : ''}${fs}px "Segoe UI", Arial, sans-serif`;
+      ctx.textBaseline = 'top';
+      if (d.opts.bg !== false) {
+        ctx.save();
+        ctx.globalAlpha = typeof d.opts.fillOpacity === 'number' ? U.clamp(d.opts.fillOpacity, 0.02, 1) : 0.9;
+        ctx.fillStyle = d.opts.bgColor || '#1b1f2b';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.restore();
+      }
+      if (b.rows) {
+        const lh = b.lh;
+        b.rows.forEach((row, r) => {
+          row.forEach((cell, c) => {
+            const cx = b.x + b.edges[c] + 6;
+            const cy = b.y + 3 + r * lh;
+            /* clip each cell to its own column so a long value cannot paint over
+               the next column's border */
+            const cw = b.edges[c + 1] - b.edges[c] - 10;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(b.x + b.edges[c] + 1, b.y, Math.max(1, cw + 8), b.h);
+            ctx.clip();
+            ctx.fillStyle = d.opts.textColor || d.opts.color || '#d1d4dc';
+            ctx.fillText(cell, cx, cy);
+            ctx.restore();
+          });
+        });
+        if (d.opts.grid !== false) {
+          ctx.strokeStyle = d.opts.gridColor || '#363a45';
+          ctx.lineWidth = 1;
+          const x0 = b.x, y0 = b.y;
+          for (let c = 0; c < b.edges.length; c++) {
+            const x = Math.round(x0 + b.edges[c]) + 0.5;
+            ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + b.h); ctx.stroke();
+          }
+          /* horizontal rules are drawn BETWEEN rows, not above/below them, so a
+             one-row table does not get a double border */
+          for (let r = 1; r < b.rows.length; r++) {
+            const y = Math.round(y0 + 3 + r * lh - 3) + 0.5;
+            ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + b.w, y); ctx.stroke();
+          }
+        }
+      } else {
+        const t = String(d.opts.text || '').trim();
+        if (t) {
+          const lines = t.split('\n');
+          ctx.fillStyle = d.opts.textColor || d.opts.color || '#d1d4dc';
+          lines.forEach((l, i) => ctx.fillText(l, b.x + 4, b.y + 3 + i * (fs + 3)));
+        }
+      }
+      if (sel) {
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(150,153,165,.7)';
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+      }
+      ctx.restore();
+    },
+    handles(v, d) {
+      const b = stickerBox(v, d);
+      return [[b.x, b.y]];
+    },
+    hitBody(v, d) {
+      return (x, y) => {
+        const b = stickerBox(v, d);
+        return x >= b.x - 3 && x <= b.x + b.w + 3 && y >= b.y - 3 && y <= b.y + b.h + 3;
+      };
+    },
+    dragHandle(v, d, i, pt) { d.points[0] = { t: pt.t, p: pt.p }; },
   };
 
   /* ---------------- text / note ---------------- */

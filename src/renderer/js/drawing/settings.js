@@ -550,6 +550,31 @@ import { Log } from '../../../core/logger.js';
       { kind: 'color', key: 'color', label: 'Color' },
       { kind: 'number', key: 'fontSize', label: 'Font size', min: 8, max: 24 },
     ],
+    /* ROUND343 / P10-01: the Style tab for the two new tools. EVERY option the
+       painters read is writable here — the unit gate compares the engine's read
+       set against this table, because an option with no control is a setting the
+       user can never change (and that gate has caught it twice before). */
+    image: [
+      /* border colour + width come from the shared line editor; `style` is read
+         by the painter for parity with every other line-like tool */
+      { kind: 'line' },
+      { kind: 'check', key: 'keepAspect', label: 'Keep aspect ratio' },
+      { kind: 'number', key: 'imageH', label: 'Height (px)', min: 16, max: 1200 },
+      { kind: 'slider', key: 'opacityVal', label: 'Opacity', min: 0.05, max: 1, step: 0.05 },
+      { kind: 'check', key: 'border', label: 'Border' },
+    ],
+    sticker: [
+      { kind: 'line' },
+      { kind: 'color', key: 'textColor', label: 'Text color' },
+      { kind: 'number', key: 'fontSize', label: 'Font size', min: 8, max: 28 },
+      { kind: 'check', key: 'grid', label: 'Draw a table grid' },
+      { kind: 'color', key: 'gridColor', label: 'Grid color', showIf: 'grid' },
+      { kind: 'check', key: 'bg', label: 'Background' },
+      { kind: 'color', key: 'bgColor', label: 'Background color', showIf: 'bg' },
+      { kind: 'slider', key: 'fillOpacity', label: 'Background opacity', min: 0.05, max: 1, step: 0.05, showIf: 'bg' },
+      { kind: 'check', key: 'bold', label: 'Bold' },
+      { kind: 'check', key: 'italic', label: 'Italic' },
+    ],
     /* ROUND297: these built-ins used to be assigned AFTER the table as
        `SCHEMAS.<tool> = [...]`. Two sources of truth let a duplicate silently
        override the rich schema (exactly what hid volprofile/avolprofile's
