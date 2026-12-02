@@ -62,6 +62,8 @@ import * as NewsFilter from './panels/news-filter.js'; /* ROUND333 */
 import * as NewsAlerts from './panels/news-alerts.js'; /* ROUND334 */
 import * as Dividends from './panels/dividends.js'; /* ROUND335 */
 import * as ChartStyles from './chart/styles.js'; /* ROUND337 */
+import { VolumeProfileOverlay } from './chart/volume-profile-overlay.js'; /* ROUND338 */
+import * as VolumeProfile from './chart/volume-profile.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
 import { News } from './panels/news.js';
@@ -243,6 +245,9 @@ function boot() {
       TradeTicket.init();
       TradeDock.init();
       TradeOverlay.init();
+      /* ROUND338 (P8-02): the automatic volume profile registers as a mark painter,
+         so it must be in place before the first render pass. */
+      try { VolumeProfileOverlay.init(); } catch (e) { Log.debug('chart', 'volume profile init failed', e); }
       OneClick.init(); /* ROUND108: the per-chart Buy/Sell one-click widget */
       TradeHistory.init(); /* ROUND98 (user request): trade history on the chart + right-click toggle */
       /* ROUND86 (user request): Replay trading suite boot — AFTER the chart
@@ -515,6 +520,8 @@ function boot() {
       NewsAlerts,
       Dividends,
       ChartStyles,
+      VolumeProfileOverlay,
+      VolumeProfile,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,
       TrailUI,

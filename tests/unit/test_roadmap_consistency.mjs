@@ -495,6 +495,24 @@ function num(s) {
     new RegExp("id: '" + id + "'").test(read('src/core/state.js'))),
   'all three styles are in the catalog');
 
+  /* ROUND338 (roadmap P8-02): the automatic volume profile. */
+  const vpSrc = read('src/renderer/js/chart/volume-profile.js');
+  ok(/const shifted = Number\(t\) \+ off;/.test(vpSrc),
+    'the session boundary uses the BROKER offset, not UTC');
+  ok(/const share = realSpan > 1e-12 \? \(ov \/ realSpan\)/.test(vpSrc),
+    'a bar volume is DISTRIBUTED over its range, not dumped on the midpoint');
+  ok(/if \(right >= left\)/.test(vpSrc),
+    'the value area grows outward from the POC, heaviest first');
+  ok(/approximated: !sawVolume/.test(vpSrc),
+    'a volume-less feed is reported as approximated, not as volume');
+  const vpoSrc = read('src/renderer/js/chart/volume-profile-overlay.js');
+  ok(/this\.paint\.bind\(this\)/.test(vpoSrc),
+    'the painter is BOUND (an unbound one silently never draws)');
+  ok(/overlayMarkPainters/.test(vpoSrc), 'it registers as a chart mark painter');
+  ok(/\^_cache\.clear\(\)/.test(vpoSrc.source || vpoSrc) || /_cache\.clear\(\)/.test(vpoSrc),
+    'the cache is bounded');
+  ok(/time-weighted/.test(vpoSrc), 'the no-volume case is LABELLED on the canvas');
+
   /* ROUND314/315: catch the module-alias mismatch that shipped twice —
      `Indicators` vs `deps.indicators` (R305) and `CONDS.BY_ID` where the file
      imported `Conds` (R315). Both are ReferenceErrors only AT CALL TIME, so a

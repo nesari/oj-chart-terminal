@@ -572,6 +572,57 @@ const Toolbar = {};
     if (Toolbar.layoutTopbar) Toolbar.layoutTopbar();
   };
 
+  /* ---------- volume profile overlay (ROUND338 / P8-02) ----------
+     A small settings popup, opened from the toolbar. The overlay itself is a mark
+     painter; this only edits its config, so the two cannot disagree. */
+  Toolbar.openVolumeProfile = function (x, y) {
+    const VP = App.VolumeProfileOverlay;
+    if (!VP) return;
+    VP.init();
+    popupAt(x, y, (p) => {
+      U.el('div', 'pu-title', p).textContent = 'Volume Profile';
+      const onIt = U.el('button', 'pu-item', p);
+      onIt.innerHTML = `<span class="ic">${icon(VP.get('on') ? 'check' : 'circle')}</span>`
+        + `<span>${VP.get('on') ? 'Hide profile' : 'Show profile'}</span>`;
+      onIt.addEventListener('click', () => {
+        VP.set('on', !VP.get('on'));
+        closePopup();
+      });
+      U.el('div', 'pu-title', p).textContent = 'Scope';
+      for (const [id, label] of [['session', 'Session (broker day)'], ['visible', 'Visible range']]) {
+        const it = U.el('button', 'pu-item', p);
+        it.innerHTML = `<span class="ic">${icon(VP.get('mode') === id ? 'check' : 'circle')}</span>`
+          + `<span>${label}</span>`;
+        if (VP.get('mode') === id) it.classList.add('hl');
+        it.addEventListener('click', () => { VP.set('mode', id); closePopup(); });
+      }
+      U.el('div', 'pu-title', p).textContent = 'Rows';
+      for (const n of [12, 24, 36, 50]) {
+        const it = U.el('button', 'pu-item', p);
+        it.innerHTML = `<span class="ic">${icon(VP.get('bins') === n ? 'check' : 'circle')}</span>`
+          + `<span>${n} rows</span>`;
+        if (VP.get('bins') === n) it.classList.add('hl');
+        it.addEventListener('click', () => { VP.set('bins', n); closePopup(); });
+      }
+      U.el('div', 'pu-title', p).textContent = 'Value area';
+      for (const n of [50, 70, 90]) {
+        const it = U.el('button', 'pu-item', p);
+        it.innerHTML = `<span class="ic">${icon(VP.get('vaPct') === n ? 'check' : 'circle')}</span>`
+          + `<span>${n}%</span>`;
+        if (VP.get('vaPct') === n) it.classList.add('hl');
+        it.addEventListener('click', () => { VP.set('vaPct', n); closePopup(); });
+      }
+      U.el('div', 'pu-title', p).textContent = 'Side';
+      for (const [id, label] of [['right', 'Right'], ['left', 'Left']]) {
+        const it = U.el('button', 'pu-item', p);
+        it.innerHTML = `<span class="ic">${icon(VP.get('side') === id ? 'check' : 'circle')}</span>`
+          + `<span>${label}</span>`;
+        if (VP.get('side') === id) it.classList.add('hl');
+        it.addEventListener('click', () => { VP.set('side', id); closePopup(); });
+      }
+    });
+  };
+
   /* pane = the chart the style applies to (TV: each chart has its own type) */
   Toolbar.openStyleMenu = function (x, y, pane) {
     if (!pane) pane = App.activePane;
@@ -2050,6 +2101,19 @@ export { Snapshot };
       for (const p of App.panes) p.chart.priceScale('right').applyOptions({ mode: on ? 0 : 2 });
       pctBtn.classList.toggle('on', !on);
     });
+    /* ROUND338 (P8-02): the volume profile button; the popup holds the settings and
+       the overlay paints itself on the canvas. */
+    const vpBtn = document.getElementById('vprofile-btn');
+    if (vpBtn && App.VolumeProfileOverlay) {
+      App.VolumeProfileOverlay.init();
+      vpBtn.classList.toggle('on', !!App.VolumeProfileOverlay.get('on'));
+      vpBtn.addEventListener('click', (e) => {
+        const r = vpBtn.getBoundingClientRect();
+        Toolbar.openVolumeProfile(r.left, r.top - 8);
+        /* the popup closes on the next tick; re-read the state after it does */
+        setTimeout(() => vpBtn.classList.toggle('on', !!App.VolumeProfileOverlay.get('on')), 60);
+      });
+    }
 
     /* Free Transform (round 19): free 2D chart movement; turning it off
        releases the pinned price windows back to auto-scale */

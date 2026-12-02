@@ -167,6 +167,7 @@ const PANEL_SUITES = [
   'e2e_round334_news_alerts.py',        /* P7-03 */
   'e2e_round335_dividends.py',          /* P7-04 */
   'e2e_round337_chart_styles.py',       /* P8-01 */
+  'e2e_round338_volume_profile.py',     /* P8-02 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
