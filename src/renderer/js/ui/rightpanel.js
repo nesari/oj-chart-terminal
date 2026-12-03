@@ -39,6 +39,15 @@ export function RightPanelShowTab(tab) {
   if (Watchlist.setPanelOpen) Watchlist.setPanelOpen(tab === 'watchlist');
   /* round 28: the diagnostics view refreshes when it becomes visible */
   if (tab === 'diagnostics' && Diagnostics.onShow) Diagnostics.onShow();
+  /* ROUND345: the screener builds its controls from live state, so it renders on
+     first show (and on every show, because the saved-script list may have
+     changed while the user was elsewhere). */
+  if (tab === 'screener') {
+    try {
+      const sp = window.__app && window.__app.ScreenerPanel;
+      if (sp && sp.render) sp.render();
+    } catch (e) {}
+  }
 }
 
 /** close the right panel entirely */

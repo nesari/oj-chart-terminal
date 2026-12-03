@@ -63,7 +63,7 @@ function num(s) {
 {
   const html = readSource('src/renderer/index.html');
   const tabs = [...html.matchAll(/class="rt-btn"\s+data-tab="([^"]+)"/g)].map((m) => m[1]);
-  ok(tabs.length === 9, 'the app has 9 right-panel tabs', `found ${tabs.length}: ${tabs.join(',')}`);
+  ok(tabs.length === 10, 'the app has 10 right-panel tabs', `found ${tabs.length}: ${tabs.join(',')}`);
 
   /* every tab must have a panel module or an inline body — a tab that opens
      nothing is the "empty state" bug P0-05 exists to prevent */

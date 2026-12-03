@@ -892,3 +892,46 @@ button.tst-chip.off i { background: var(--text-dim); }
 /* "cannot apply here" is a different fact from "nothing yet": say it differently */
 .nd-empty.nd-not-applicable { color: var(--text-dim); border-style: solid; }
 .nd-note { padding: 3px 0 0; font-size: 10px; color: var(--text-dim); font-style: italic; }
+
+/* ---------- ROUND345 / P11-02: the Screener panel ----------
+   A sortable result table. The column header is the sort control (the same
+   affordance as the watchlist), and the row is clickable to open that symbol. */
+#screener-body { padding: 6px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.scr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 10px; }
+.scr-select {
+  background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 4px; font-size: 11px; padding: 3px 4px; max-width: 150px;
+}
+.scr-tf { max-width: 70px; }
+.scr-int { max-width: 96px; }
+.scr-run {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--accent, #2962ff); color: #fff; border: 0; border-radius: 4px;
+  font-size: 11px; font-weight: 600; padding: 4px 9px; cursor: pointer;
+}
+.scr-run svg { width: 12px; height: 12px; }
+.scr-run:disabled { opacity: .5; cursor: default; }
+.scr-when { font-size: 10px; color: var(--text-dim); }
+.scr-err { margin: 0 10px; font-size: 11px; color: var(--red); }
+.scr-note { margin: 0 10px; font-size: 11px; color: var(--text-dim); }
+.scr-table { display: flex; flex-direction: column; }
+.scr-row {
+  display: grid; grid-template-columns: 1.2fr 1fr .8fr 1.4fr;
+  align-items: center; gap: 6px; padding: 4px 12px; font-size: 11.5px;
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.scr-row:hover { background: var(--panel2); }
+.scr-row.scr-head {
+  cursor: default; color: var(--text-dim); font-weight: 600; font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: .02em;
+}
+.scr-row.scr-head:hover { background: transparent; }
+.scr-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-head .scr-cell { cursor: pointer; user-select: none; }
+.scr-symbol { font-weight: 600; color: var(--white); }
+.scr-value { text-align: right; font-variant-numeric: tabular-nums; }
+.scr-barTime { color: var(--text-dim); }
+.scr-error { color: var(--text-dim); }
+.scr-row.scr-bad .scr-value { color: var(--text-dim); }
+.scr-row.scr-bad .scr-error { color: var(--red); }
+.scr-empty { padding: 10px 12px; font-size: 11px; color: var(--text-dim); }

@@ -83,6 +83,7 @@ import { Command } from './ui/command.js';
 import { wireSources, registerAll } from './ui/command-sources.js';
 import { Shortcuts, bindDefaultHandlers } from './ui/shortcuts.js';
 import { DataWindow } from './panels/datawindow.js';
+import { ScreenerPanel } from './panels/screener-panel.js';
 /* ROUND85 (user request): trading bridge — order execution straight to
    MetaTrader from the app, live risk/volume management, live account +
    positions/orders/history dock, and chart trade lines with draggable
@@ -142,7 +143,7 @@ function boot() {
     // price scale shift left). Clicking the active icon again closes the panel
     // — the rail itself never hides. (rounds 17/18)
     const tabs = document.querySelectorAll('#right-tabs .rt-btn[data-tab]');
-    const icons = { watchlist: 'bookmark', alerts: 'bell', trade: 'exchange', tester: 'grid', datawindow: 'doc', objects: 'tree2', timesales: 'timesales', diagnostics: 'info', news: 'news' }; /* ROUND131: TV-parity icons */
+    const icons = { watchlist: 'bookmark', alerts: 'bell', trade: 'exchange', tester: 'grid', datawindow: 'doc', objects: 'tree2', timesales: 'timesales', diagnostics: 'info', news: 'news', screener: 'grid' }; /* ROUND131: TV-parity icons; ROUND345: screener */
     tabs.forEach((b) => {
       b.innerHTML = icon(icons[b.dataset.tab]);
       b.addEventListener('click', () => RightPanel.showTab(b.dataset.tab));
@@ -502,6 +503,9 @@ function boot() {
          Exposed so the E2E can insert an image, read the storage policy and
          normalise a pasted table without reaching into module internals. */
       Drawing: { Engine: DrawEngine, Images: DrawImages, Sticker: DrawSticker, TOOLS: DrawTools },
+      /* ROUND345 / P11-02: the screener panel, so the E2E can drive a scan and
+         read the table without clicking through a select box. */
+      ScreenerPanel,
       /* ROUND316: the delivery channels (webhook/telegram/desktop). */
       alertDelivery: AlertDelivery,
       /* ROUND319: the order ladder, so the E2E can drive it. */

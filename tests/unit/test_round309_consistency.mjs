@@ -47,7 +47,7 @@ const ok = (cond, label, extra) => {
      task removes */
   const html = read('src/renderer/index.html');
   const tabs = [...html.matchAll(/class="rt-btn"\s+data-tab="([^"]+)"/g)].map((m) => m[1]);
-  ok(tabs.length === 9, 'the rail has 9 tabs', String(tabs.length));
+  ok(tabs.length === 10, 'the rail has 10 tabs', String(tabs.length));
   const missing = tabs.filter((t) => !new RegExp('^\\s*' + t + ':', 'm').test(es));
   ok(missing.length === 0, 'every tab has its own copy (no generic fallback)', missing.join(','));
 

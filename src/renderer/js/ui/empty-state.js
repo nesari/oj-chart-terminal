@@ -85,6 +85,7 @@ const COPY = {
   news: { icon: 'news', title: 'No events in this range', hint: 'Try a wider range or clear the filters.' },
   diagnostics: { icon: 'info', title: 'No log entries yet', hint: 'Messages appear here as the app logs.' },
   datawindow: { icon: 'doc', title: 'No data', hint: 'Hover the chart.', compact: true },
+  screener: { icon: 'grid', title: 'No scan yet', hint: 'Pick a saved script and press Scan.' },
   tester: { icon: 'grid', title: 'No strategy report yet', hint: 'Add a strategy script to the chart to run one.' },
   trade: { icon: 'exchange', title: 'No open positions', hint: 'Place an order from the chart.' },
 };

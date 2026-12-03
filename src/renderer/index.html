@@ -224,6 +224,15 @@
               <div id="pine-alert-settings"></div>
             </div>
           </div>
+          <div class="rtab hidden" id="tab-screener">
+            <div class="rhead">Screener
+              <button class="mini-btn rt-close" title="Close panel"></button>
+            </div>
+            <!-- ROUND345 / P11-02: run one saved script across the watchlist.
+                 The engine is SERIAL on purpose (one WebSocket), so the panel
+                 shows progress row by row instead of firing N requests. -->
+            <div id="screener-body"></div>
+          </div>
           <div class="rtab hidden" id="tab-datawindow">
             <div class="rhead">Data Window
               <!-- ROUND314 (roadmap P2-02): copy the table. Reading a number off
@@ -439,6 +448,7 @@
           <button class="rt-btn" data-tab="trade" title="Trading — demo &amp; live accounts (switch inside)"></button>
           <button class="rt-btn" data-tab="tester" title="Strategy Tester (bottom dock)"></button>
           <button class="rt-btn" data-tab="datawindow" title="Data Window"></button>
+          <button class="rt-btn" data-tab="screener" title="Screener — run a script across your watchlist"></button>
           <button class="rt-btn" data-tab="timesales" title="Time &amp; Sales"></button>
           <button class="rt-btn" data-tab="diagnostics" title="Diagnostics"></button>
           <button class="rt-btn" data-tab="news" title="Economic News"></button>
