@@ -10,6 +10,7 @@ import { U } from '../../core/util.js';
 import { Log } from '../../../../core/logger.js';
 import { AppErr } from '../../../../core/errors.js';
 import { icon } from '../../ui/icons.js';
+import { buildNonTime } from '../non-time/series.js';
 import { TZ } from '../../../../core/timezone.js';
 import {
   columns as styleColumns, columnBase,
@@ -204,7 +205,10 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     }
     if (style === 'bars') return chart.addBarSeries(opt({ upColor: so.upColor, downColor: so.downColor, openVisible: true, thinLineWidth: 2 }));
     if (style === 'highlow') return chart.addBarSeries(opt({ upColor: so.upColor, downColor: so.downColor, openVisible: true, thinLineWidth: 1 }));
-    return chart.addCandlestickSeries(opt(so)); // candles / hollow / heikin / renko
+    /* ROUND346: Kagi is a single CONTINUOUS line, so it gets the line series; the
+       other two are bar-shaped. Renko and the rest stay candlesticks. */
+    if (style === 'kagi') return chart.addLineSeries(opt({ lineWidth: 2, color: so.upColor || '#2962ff', priceLineVisible: false }));
+    return chart.addCandlestickSeries(opt(so)); // candles / hollow / heikin / renko / range / linebreak
   }
 
   function transformData(style, bars) {
@@ -482,6 +486,40 @@ import { insertDayGaps } from '../../../../core/session-math.js';
       try { pane.series.setData(rows); } catch (e) {}
       pane.barTimes = bricks.map((b) => b.time);
       /* ROUND288: renko has no continuous time axis — no day breaks */
+      pane._sessWithGapTimes = null;
+      pane._sessGapIdx = null;
+      return;
+    }
+    /* ROUND346 / roadmap P12a: the other non-time styles go through the SAME path
+       as renko — build a synthetic series, write it, and keep the unit times for
+       the crosshair and the axis. One branch, one behaviour, so a fix to renko's
+       plumbing cannot leave range/line-break/kagi behind. */
+    if (style === 'range' || style === 'linebreak' || style === 'kagi') {
+      /* The parameter lives in Settings.conf like renkoBrick, so it PERSISTS with
+         the user's settings. Reading `pane.opt` (which no pane owns) silently fed
+         `undefined` to every builder, so every style produced the SAME series and
+         the roadmap's "count changes with the parameter" could never hold. */
+      const S = (Settings && Settings.conf) || {};
+      const built = buildNonTime(style, bars, {
+        range: parseFloat(S.rangeSize) || 0,
+        lines: parseInt(S.lineBreakLines, 10) || 0,
+        reversal: parseFloat(S.kagiReversal) || 0,
+        stepSec: App.tfById[pane.tf] ? App.tfById[pane.tf].sec : 60,
+      });
+      const units = built.units || [];
+      if (!units.length) {
+        /* an empty synthetic series must not blank the chart: fall back to the
+           time bars so the user sees data and the parameter, not a void */
+        seriesWriteOk(pane, 'nontime-empty', bars);
+        try { pane.series.setData(bars); } catch (e) {}
+        pane.barTimes = bars.map((b) => b.time);
+        return;
+      }
+      const rows = units.map((u) => ({ time: u.time, open: u.open, high: u.high, low: u.low, close: u.close }));
+      seriesWriteOk(pane, 'nontime-setData:' + style, rows);
+      try { pane.series.setData(rows); } catch (e) {}
+      pane.barTimes = units.map((u) => u.time);
+      pane._nontimeParam = built.param;
       pane._sessWithGapTimes = null;
       pane._sessGapIdx = null;
       return;

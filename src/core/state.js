@@ -69,6 +69,11 @@ const TF = [
     { id: 'columns', name: 'Columns', icon: 'columns' },
     { id: 'hlc', name: 'HLC area', icon: 'area' },
     { id: 'vcandles', name: 'Volume candles', icon: 'candles' },
+    /* ROUND346 (roadmap P12a): non-time styles. The X axis stops being time;
+       the unit times are synthetic, exactly like Renko's. */
+    { id: 'range', name: 'Range bars', icon: 'barsstyle' },
+    { id: 'linebreak', name: 'Line break', icon: 'linestyle' },
+    { id: 'kagi', name: 'Kagi', icon: 'linestyle' },
   ];
 
   /* TV layout catalog: every layout = uniform C×R grid + tiles [x,y,w,h] (reading order).

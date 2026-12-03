@@ -80,6 +80,11 @@ const DEFAULTS = {
     navButtons: 'hover',         // 'always' | 'hover' | 'hidden'
     marginTop: 8, marginBottom: 8, marginRight: 10,
     renkoBrick: 0,
+    /* ROUND346 (roadmap P12a): the non-time style parameters. 0 = auto, so a
+       fresh install gets a usable chart without visiting Settings. */
+    rangeSize: 0,          // price range of one range bar
+    lineBreakLines: 3,     // consecutive closes needed to reverse a line break
+    kagiReversal: 0,       // price move that flips the Kagi line
     /* --- Alerts --- */
     alertLines: true, alertColor: '#f7c948', alertOnlyActive: true,
     toastAutoHide: true,
@@ -241,6 +246,17 @@ const DEFAULTS = {
         if (hook && hook.refreshBreaks) hook.refreshBreaks();
         else for (const p of App.panes) { try { Manager.setPaneData(p, p.bars); } catch (e) {} }
       } catch (e) { Log.debug('chart', 'session breaks refresh failed', e); }
+      return;
+    }
+    /* ROUND346 (roadmap P12a): a non-time PARAMETER changes the data, not a chart
+       option, so the series must be rebuilt. Without this the setting only took
+       effect on the NEXT style switch — the chart kept showing the old units while
+       the dialog claimed the new number. */
+    if (key === 'rangeSize' || key === 'lineBreakLines' || key === 'kagiReversal' || key === 'renkoBrick') {
+      for (const p of App.panes) {
+        if (p.style !== 'range' && p.style !== 'linebreak' && p.style !== 'kagi' && p.style !== 'renko') continue;
+        try { if (key === 'renkoBrick') p._renkoSize = null; Manager.setPaneData(p, p.bars); } catch (e) { Log.debug('chart', 'non-time rebuild failed', e) }
+      }
       return;
     }
     Settings.applyAll();
@@ -581,6 +597,14 @@ const DEFAULTS = {
         sec('CHART TYPE');
         rowNumber('Renko brick size', 'renkoBrick', '', 0, 1000000);
         note('Renko brick: 0 = automatic (ATR-based). Changes rebuild Renko charts instantly.');
+        /* ROUND346 (roadmap P12a): the non-time parameters, same convention —
+           0 means automatic, so a fresh install still draws a usable chart. */
+        rowNumber('Range bar size', 'rangeSize', '', 0, 1000000);
+        note('Range bar: 0 = automatic (average bar range).');
+        rowNumber('Line break lines', 'lineBreakLines', '', 1, 10);
+        note('Line break: consecutive closes needed to reverse the line.');
+        rowNumber('Kagi reversal', 'kagiReversal', '', 0, 1000000);
+        note('Kagi: 0 = automatic (two average bar ranges).');
       } },
 
       alerts: { title: 'Alerts', ic: 'clock', build() {
