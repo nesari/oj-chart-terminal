@@ -208,6 +208,10 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     /* ROUND346: Kagi is a single CONTINUOUS line, so it gets the line series; the
        other two are bar-shaped. Renko and the rest stay candlesticks. */
     if (style === 'kagi') return chart.addLineSeries(opt({ lineWidth: 2, color: so.upColor || '#2962ff', priceLineVisible: false }));
+    /* Point & Figure columns are bar-shaped (open -> close spans the boxes); a
+       dedicated X/O painter is a later refinement, but the SERIES must be right
+       first — a wrong series with pretty glyphs is still a wrong chart. */
+    if (style === 'pnf') return chart.addBarSeries(opt({ upColor: so.upColor, downColor: so.downColor, openVisible: true, thinLineWidth: 2 }));
     return chart.addCandlestickSeries(opt(so)); // candles / hollow / heikin / renko / range / linebreak
   }
 
@@ -494,7 +498,7 @@ import { insertDayGaps } from '../../../../core/session-math.js';
        as renko — build a synthetic series, write it, and keep the unit times for
        the crosshair and the axis. One branch, one behaviour, so a fix to renko's
        plumbing cannot leave range/line-break/kagi behind. */
-    if (style === 'range' || style === 'linebreak' || style === 'kagi') {
+    if (style === 'range' || style === 'linebreak' || style === 'kagi' || style === 'pnf') {
       /* The parameter lives in Settings.conf like renkoBrick, so it PERSISTS with
          the user's settings. Reading `pane.opt` (which no pane owns) silently fed
          `undefined` to every builder, so every style produced the SAME series and
@@ -504,6 +508,8 @@ import { insertDayGaps } from '../../../../core/session-math.js';
         range: parseFloat(S.rangeSize) || 0,
         lines: parseInt(S.lineBreakLines, 10) || 0,
         reversal: parseFloat(S.kagiReversal) || 0,
+        box: parseFloat(S.pnfBox) || 0,
+        pnfReversal: parseInt(S.pnfReversal, 10) || 0,
         stepSec: App.tfById[pane.tf] ? App.tfById[pane.tf].sec : 60,
       });
       const units = built.units || [];

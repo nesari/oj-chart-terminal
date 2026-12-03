@@ -221,6 +221,34 @@ def main():
             check('an impossible range does not leave the chart blank',
                   (extreme.get('units') or 0) >= 1 or (extreme.get('bars') or 0) > 0, extreme)
 
+            # ---------------- 6. Point & Figure: reversal REALLY changes the chart ----------------
+            print('  -- Point & Figure: reversal 1 and 3 give different column counts --')
+            pnf = page.evaluate("""async () => {
+              const A = window.__app;
+              const pane = A.App.activePane || A.App.panes[0];
+              const run = async (rev) => {
+                A.Manager.setStyle(pane, 'pnf');
+                await new Promise((r) => setTimeout(r, 600));
+                A.Settings.set('pnfReversal', rev);
+                await new Promise((r) => setTimeout(r, 900));
+                return { units: (pane.barTimes || []).length, param: pane._nontimeParam || null };
+              };
+              const one = await run(1);
+              const three = await run(3);
+              A.Settings.set('pnfReversal', 3);
+              A.Manager.setStyle(pane, 'candles');
+              await new Promise((r) => setTimeout(r, 700));
+              return { one, three };
+            }""")
+            o1 = (pnf.get('one') or {}).get('units') or 0
+            o3 = (pnf.get('three') or {}).get('units') or 0
+            check('Point & Figure produced columns', o1 > 0 and o3 > 0, pnf)
+            # the roadmap's acceptance for phase 12b, verbatim
+            check('reversal 1 and reversal 3 give DIFFERENT column counts', o1 != o3, pnf)
+
+            check('the Point & Figure style is offered',
+                  'pnf' in (page.evaluate("() => (window.__app.App.STYLES || []).map((s) => s.id)") or []), None)
+
             check('no console errors during the run', len(errs) == 0, errs[:3])
             browser.close()
     finally:

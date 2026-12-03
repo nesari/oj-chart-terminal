@@ -85,6 +85,8 @@ const DEFAULTS = {
     rangeSize: 0,          // price range of one range bar
     lineBreakLines: 3,     // consecutive closes needed to reverse a line break
     kagiReversal: 0,       // price move that flips the Kagi line
+    pnfBox: 0,             // price per Point & Figure box
+    pnfReversal: 3,        // boxes needed to reverse a P&F column
     /* --- Alerts --- */
     alertLines: true, alertColor: '#f7c948', alertOnlyActive: true,
     toastAutoHide: true,
@@ -252,9 +254,9 @@ const DEFAULTS = {
        option, so the series must be rebuilt. Without this the setting only took
        effect on the NEXT style switch — the chart kept showing the old units while
        the dialog claimed the new number. */
-    if (key === 'rangeSize' || key === 'lineBreakLines' || key === 'kagiReversal' || key === 'renkoBrick') {
+    if (key === 'rangeSize' || key === 'lineBreakLines' || key === 'kagiReversal' || key === 'renkoBrick' || key === 'pnfBox' || key === 'pnfReversal') {
       for (const p of App.panes) {
-        if (p.style !== 'range' && p.style !== 'linebreak' && p.style !== 'kagi' && p.style !== 'renko') continue;
+        if (p.style !== 'range' && p.style !== 'linebreak' && p.style !== 'kagi' && p.style !== 'renko' && p.style !== 'pnf') continue;
         try { if (key === 'renkoBrick') p._renkoSize = null; Manager.setPaneData(p, p.bars); } catch (e) { Log.debug('chart', 'non-time rebuild failed', e) }
       }
       return;
@@ -605,6 +607,10 @@ const DEFAULTS = {
         note('Line break: consecutive closes needed to reverse the line.');
         rowNumber('Kagi reversal', 'kagiReversal', '', 0, 1000000);
         note('Kagi: 0 = automatic (two average bar ranges).');
+        rowNumber('P&F box size', 'pnfBox', '', 0, 1000000);
+        note('Point & Figure box: 0 = automatic (half an average bar range).');
+        rowNumber('P&F reversal', 'pnfReversal', '', 1, 10);
+        note('Point & Figure: boxes needed to reverse a column.');
       } },
 
       alerts: { title: 'Alerts', ic: 'clock', build() {

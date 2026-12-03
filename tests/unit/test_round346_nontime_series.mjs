@@ -10,7 +10,7 @@
  */
 import { readFileSync } from 'node:fs';
 import {
-  rangeBars, lineBreak, kagi, buildNonTime, autoRange, MAX_UNITS_PER_BAR,
+  rangeBars, lineBreak, kagi, pointFigure, buildNonTime, autoRange, MAX_UNITS_PER_BAR,
 } from '../../src/renderer/js/chart/non-time/series.js';
 
 let pass = 0, fail = 0;
@@ -194,6 +194,75 @@ console.log('\n[6] the module is pure and follows the renko model');
   ok(!/\bdocument\./.test(src) && !/\bwindow\./.test(src), 'no DOM in the builder');
   ok(!/createSeries|addLineSeries/.test(src), 'it does not create chart objects (the caller does)');
   ok(/renko/i.test(src), 'it documents that it generalises the renko path');
+}
+
+console.log('\n[7] Point & Figure');
+{
+  /* A stair with SHORT 2-box swings and one long leg: the reversal must be what
+     decides whether the small swings count, which is the only way "rev 1 vs rev 3
+     give different column counts" can be true. (On a uniform 6-box swing every
+     reversal count below 6 gives the same chart — correct, and why this fixture
+     has to be mixed.) */
+  const stair = [];
+  let t = 1790600400, px = 100;
+  const seg = (n) => {
+    for (let i = 0; i < Math.abs(n); i++) { stair.push({ time: (t += 60), close: px, volume: 1 }); px += Math.sign(n) * 0.1; }
+  };
+  for (let k = 0; k < 30; k++) { seg(2); seg(-2); }
+  seg(20);
+
+  const c1 = pointFigure(stair, 0.1, 1, 60);
+  const c3 = pointFigure(stair, 0.1, 3, 60);
+  ok(c1.length > 0, 'Point & Figure produces columns', c1.length);
+  ok(c3.length > 0, 'a coarse reversal still produces columns', c3.length);
+  /* THE ROADMAP'S ACCEPTANCE: rev 1 and rev 3 must differ */
+  ok(c1.length !== c3.length, 'reversal 1 and reversal 3 give DIFFERENT column counts',
+    { one: c1.length, three: c3.length });
+  ok(c1.length > c3.length, 'the tighter reversal gives MORE columns', { one: c1.length, three: c3.length });
+
+  /* the roadmap's invariants for a synthetic series */
+  checkSeries('pointFigure', c1, stair);
+  ok(c1.every((u) => u.pnf && (u.pnf.dir === 1 || u.pnf.dir === -1)),
+    'every column is flagged up (X) or down (O) — the painter needs it');
+  ok(c1.every((u) => u.pnf.box === 0.1), 'every column records its box size', c1[0].pnf);
+  ok(c1.every((u) => u.pnf.boxes >= 1), 'every column has at least one box', c1[0].pnf);
+  /* column indices are sequential from zero */
+  const idx = c1.map((u) => u.pnf.column);
+  ok(idx.every((v, i) => v === i), 'column indices run 0,1,2... in order', idx.slice(0, 6));
+
+  /* the router */
+  const r = buildNonTime('pnf', stair, { box: 0.1, pnfReversal: 2 });
+  ok(r.units.length > 0 && r.param === 0.1 && r.reversal === 2, 'the router builds P&F with its own box + reversal', r.param);
+  const auto = buildNonTime('pnf', stair, {});
+  ok(auto.units.length > 0 && auto.param > 0, 'P&F defaults to a usable box', auto.param);
+  ok(pointFigure(stair, 0, 3, 60).length === 0, 'a zero box yields nothing');
+  ok(pointFigure([], 0.1, 3, 60).length === 0, 'an empty feed yields nothing');
+
+  /* THE COLUMN-SEPARATION INVARIANT: consecutive columns touch but never overlap.
+     A new O column starts one box BELOW the previous X column's high (and the
+     mirror for X). If a reversal reset the extremes to the current box instead,
+     the columns would overlap and, on a leg that keeps going, the next column
+     would swallow the whole feed — one column for a 60-column chart. */
+  let overlap = 0;
+  for (let i = 1; i < c1.length; i++) {
+    const prev = c1[i - 1], cur = c1[i];
+    /* an X column tops at its high, an O column bottoms at its low; the next
+       column must start on the FAR side by exactly about one box */
+    const gap = cur.pnf.dir === -1
+      ? prev.high - cur.open
+      : cur.open - prev.low;
+    if (gap < -1e-9 || gap > cur.pnf.box * 1.5 + 1e-9) overlap++;
+  }
+  ok(overlap === 0, 'consecutive columns touch by one box and never overlap', overlap);
+
+  /* a monotone feed is ONE column: it never reverses, so a builder that resets
+     its extremes on a phantom reversal would still produce one column here, and
+     a builder that resets wrongly on a real one produces extra. Assert the count. */
+  const mono = [];
+  let mp = 100;
+  for (let i = 0; i < 200; i++) { mono.push({ time: 1790600400 + i * 60, close: (mp += 0.1), volume: 1 }); }
+  ok(pointFigure(mono, 0.1, 3, 60).length === 1, 'a monotone feed is exactly ONE column',
+    pointFigure(mono, 0.1, 3, 60).length);
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

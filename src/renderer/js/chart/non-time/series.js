@@ -226,11 +226,99 @@ export function kagi(bars, reversal, stepSec) {
   return stampTimes(out, bars[bars.length - 1].time, stepSec);
 }
 
-/** The builders by chart style, so callers never branch on a string twice. */
-export const NON_TIME = {
+/**
+ * Point & Figure: the chart is a grid of COLUMNS, each a run of X's (up) or O's
+ * (down) one `box` apart. A column only starts when price moves `reversal` boxes
+ * AGAINST the current direction, which is why a bigger reversal gives fewer
+ * columns — the roadmap's own acceptance test.
+ *
+ * Emitting bars keeps the chart's plumbing intact: a column becomes a bar whose
+ * open/close are the first and last box of the run, and `pnf` carries what the
+ * X/O painter needs (column index, direction, box count, the box size).
+ *
+ * @param {Array}  bars     real time bars
+ * @param {number} box      price per box (> 0)
+ * @param {number} reversal boxes needed to reverse (1..10)
+ * @param {number} stepSec  synthetic spacing
+ */
+export function pointFigure(bars, box, reversal, stepSec) {
+  const out = [];
+  if (!Array.isArray(bars) || !bars.length || !(box > 0)) return out;
+  const rev = Math.max(1, Math.min(10, Math.trunc(reversal) || 3));
+
+  /* Work in BOX UNITS, not prices: every comparison becomes an integer step, so
+     floating-point drift cannot create a phantom column.
+     The reversal test is measured from the column's EXTREME in boxes:
+       - an X column reverses when price falls `rev` boxes below its HIGH;
+       - an O column reverses when price rises `rev` boxes above its LOW.
+     Measuring from the body (the previous bug) made rev 1, 2 and 3 identical,
+     because the first box was consumed by the column boundary. */
+  const unit = (p) => Math.round(p / box);
+  let dir = 0;
+  let hiU = 0, loU = 0;          // the column's box extremes
+  let colStartPrice = null;
+  let colTime = null;
+  let vol = 0;
+  let column = 0;
+
+  const emit = (price) => {
+    if (colStartPrice == null) return;
+    const boxes = Math.abs(unit(price) - unit(colStartPrice)) || 1;
+    out.push({
+      open: colStartPrice, close: price,
+      high: Math.max(colStartPrice, price), low: Math.min(colStartPrice, price),
+      volume: vol, time: colTime,
+      pnf: { column, dir, boxes, box },
+    });
+    vol = 0;
+  };
+
+  for (const b of bars) {
+    if (b == null || typeof b.close !== 'number' || !isFinite(b.close)) continue;
+    vol += (isFinite(b.volume) ? b.volume : 0);
+    const u = unit(b.close);
+    if (dir === 0) {
+      dir = 1; hiU = u; loU = u; colStartPrice = b.close; colTime = b.time;
+      continue;
+    }
+    if (dir === 1) {
+      if (u > hiU) { hiU = u; continue; }          // extend the X column
+      if (hiU - u >= rev) {                         // reverse to O
+        emit(hiU * box);
+        dir = -1;
+        /* The new O column's TOP is the old high minus ONE box, so the columns
+           touch instead of sharing a box. `hiU` keeps that top; `loU` starts at
+           the box that caused the reversal. Carrying `top` (rather than just
+           `u`) is what keeps the two columns adjacent on the very next bar. */
+        const top = hiU - 1;
+        hiU = top; loU = u;
+        colStartPrice = top * box;
+        colTime = b.time;
+        column++;
+      }
+    } else {
+      if (u < loU) { loU = u; continue; }           // extend the O column
+      if (u - loU >= rev) {                         // reverse to X
+        emit(loU * box);
+        dir = 1;
+        /* mirror of the O case: the X column starts one box above the old low */
+        const bottom = loU + 1;
+        loU = bottom; hiU = u;
+        colStartPrice = bottom * box;
+        colTime = b.time;
+        column++;
+      }
+    }
+  }
+  if (colStartPrice != null) emit(dir === 1 ? hiU * box : loU * box);
+  return stampTimes(out, bars[bars.length - 1].time, stepSec);
+}
+
+/** The builders by chart style, so callers never branch on a string twice. */export const NON_TIME = {
   range: { label: 'Range bars', param: 'range', build: rangeBars },
   linebreak: { label: 'Line break', param: 'lines', build: lineBreak },
   kagi: { label: 'Kagi', param: 'reversal', build: kagi },
+  pnf: { label: 'Point & Figure', param: 'box', build: pointFigure },
 };
 
 /**
@@ -254,6 +342,11 @@ export function buildNonTime(style, bars, opts) {
     const rev = Number(o.reversal) > 0 ? Number(o.reversal) : autoRange(bars) * 2;
     return { units: kagi(bars, rev, o.stepSec), param: rev };
   }
+  if (style === 'pnf') {
+    const box = Number(o.box) > 0 ? Number(o.box) : autoRange(bars) / 2;
+    const rev = Math.max(1, Math.min(10, Math.trunc(Number(o.pnfReversal) || 3)));
+    return { units: pointFigure(bars, box, rev, o.stepSec), param: box, reversal: rev };
+  }
   return { units: [], param: 0 };
 }
 
@@ -272,6 +365,6 @@ export function autoRange(bars) {
   return Math.max(1e-9, (sum / list.length) * 3);
 }
 
-export const NonTime = { MAX_UNITS_PER_BAR, rangeBars, lineBreak, kagi, buildNonTime, autoRange, NON_TIME };
+export const NonTime = { MAX_UNITS_PER_BAR, rangeBars, lineBreak, kagi, pointFigure, buildNonTime, autoRange, NON_TIME };
 
 export default NonTime;

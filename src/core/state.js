@@ -74,6 +74,7 @@ const TF = [
     { id: 'range', name: 'Range bars', icon: 'barsstyle' },
     { id: 'linebreak', name: 'Line break', icon: 'linestyle' },
     { id: 'kagi', name: 'Kagi', icon: 'linestyle' },
+    { id: 'pnf', name: 'Point & Figure', icon: 'highlow' },
   ];
 
   /* TV layout catalog: every layout = uniform C×R grid + tiles [x,y,w,h] (reading order).
