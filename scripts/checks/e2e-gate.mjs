@@ -170,6 +170,7 @@ const PANEL_SUITES = [
   'e2e_round338_volume_profile.py',     /* P8-02 */
   'e2e_round339_scale_menu.py',         /* P8-03 */
   'e2e_round316_nontime.py',           /* P12 */
+  'e2e_round316_tpo.py',               /* P12c */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
 

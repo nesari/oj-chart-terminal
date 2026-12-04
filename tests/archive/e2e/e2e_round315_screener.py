@@ -134,11 +134,18 @@ def main():
               const feed = A.App.feed;
               const origBars = feed.bars.bind(feed);
               let inFlight = 0, maxInFlight = 0, calls = 0;
+              /* ONLY the screener's own requests count. The chart keeps loading its
+                 background history (and the watchlist streams ticks), so a GLOBAL
+                 counter reports two "in flight" whenever a background load happens
+                 to overlap — which is not the engine's parallelism, and made this
+                 check fail on every run after the panel became reachable. Tag the
+                 calls that come from the scan by the symbols it scans and the
+                 count it asks for. */
+              const SCAN = new Set(['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD']);
               feed.bars = function (symbol, tf, count, to) {
-                calls++;
-                inFlight++;
-                maxInFlight = Math.max(maxInFlight, inFlight);
-                const done = () => { inFlight--; };
+                const mine = SCAN.has(symbol) && count === 300;
+                if (mine) { calls++; inFlight++; maxInFlight = Math.max(maxInFlight, inFlight); }
+                const done = () => { if (mine) inFlight--; };
                 return origBars(symbol, tf, count, to).then(
                   (v) => { done(); return v; },
                   (e) => { done(); throw e; });

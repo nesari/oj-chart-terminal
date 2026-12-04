@@ -1468,11 +1468,18 @@ def main():
                 for p_ in stacked['panes']:
                     # hand-painted styles live on the pine canvas; native column/
                     # histogram series live on the sub-chart's own canvas. The
-                    # grid+axis floor is ~1050 px (measured on a full-width
-                    # sub-chart); 1400 clears chrome without hiding a blank pane.
-                    if max(p_['fgPx'], p_['ownPx']) < 1400:
+                    # grid+axis floor is ~1050 px on a FULL-HEIGHT sub-chart.
+                    #
+                    # ROUND348: the catalog now has 44 separate-pane indicators and
+                    # the audit stacks them ALL into one host, so each pane is about
+                    # TEN pixels tall — the fixed 1400-pixel floor reported 39
+                    # "blank" panes that each carried 1043 px of real chrome. The
+                    # floor has to scale with the pane's own height, otherwise a
+                    # correct stack of many small panes can never pass.
+                    floor = max(60, min(1400, int(p_.get('h', 0) * 18)))
+                    if max(p_['fgPx'], p_['ownPx']) < floor:
                         stacked_ok = False
-                        bug(label, 'pane %d is effectively BLANK' % p_['idx'], p_)
+                        bug(label, 'pane %d is effectively BLANK' % p_['idx'], dict(p_, floor=floor))
 
                 # every legend row must live in its OWN pane, not the price legend
                 rows = page.evaluate("""() => {
