@@ -69,6 +69,7 @@ import { VolumeProfileOverlay } from './chart/volume-profile-overlay.js'; /* ROU
 import { TpoOverlay } from './chart/tpo-overlay.js'; /* ROUND348 */
 import { FootprintOverlay } from './chart/footprint-overlay.js'; /* ROUND349 */
 import { DeepBacktestRunner } from './chart/deep-backtest-runner.js'; /* ROUND350 */
+import { Profiler } from './panels/panel-profiler.js'; /* ROUND351 */
 import * as VolumeProfile from './chart/volume-profile.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
@@ -540,6 +541,7 @@ function boot() {
       TpoOverlay,
       FootprintOverlay,
       DeepBacktestRunner,
+      Profiler,
       VolumeProfile,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,

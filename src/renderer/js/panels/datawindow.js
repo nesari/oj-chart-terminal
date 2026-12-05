@@ -25,6 +25,7 @@ import { icon } from '../ui/icons.js';
 import { TZ } from '../../../core/timezone.js';
 import { App } from '../../../core/state.js';
 import { EmptyState, COPY } from '../ui/empty-state.js';
+import { Profiler } from './panel-profiler.js'; /* ROUND351 */
 
 const DataWindow = {};
 
@@ -78,6 +79,13 @@ function row(box, opts) {
  * @param atIndex  the bar INDEX the crosshair is on (undefined = last)
  */
 DataWindow.update = function (pane, bar, atIndex) {
+  /* ROUND351 / P13-01: time this panel when the profiler is on. `measure` is a
+     bare call when it is off, so the tax is one boolean test. */
+  if (Profiler.on()) return Profiler.measure('Data Window', () => dataWindowUpdate(pane, bar, atIndex));
+  return dataWindowUpdate(pane, bar, atIndex);
+};
+
+function dataWindowUpdate(pane, bar, atIndex) {
   const box = document.getElementById('dw-rows');
   if (!box) return;
   /* ROUND314: mark the state so "copy row" can tell "hovering a bar" from

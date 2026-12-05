@@ -173,6 +173,7 @@ const PANEL_SUITES = [
   'e2e_round316_tpo.py',               /* P12c */
   'e2e_round316_footprint.py',         /* P12c-02 */
   'e2e_round316_deep_backtest.py',     /* P12d */
+  'e2e_round316_profiler.py',          /* P13-01 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
 
@@ -232,13 +233,16 @@ function killTree(child) {
   }
 }
 
-function runSuite(py, file) {
+function runSuite(py, file, envExtra) {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(py.cmd, [...py.prefix, path.join(DIR, file)], {
       cwd: ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      /* a port-collision retry passes an alternate pair (only the suites that read
+         MT5_HTTP_PORT/MT5_WS_PORT can honour it) */
+      env: envExtra ? Object.assign({}, process.env, envExtra) : process.env,
       /* POSIX: a new process group so a timeout can signal the whole tree */
       detached: process.platform !== 'win32',
     });
@@ -301,6 +305,18 @@ function fnv1a(str) {
   return h;
 }
 
+/* A suite whose port is already taken by ANOTHER PROGRAM on this machine cannot
+   start at all — `WinError 10013` on bind. That is the environment, not the code,
+   and it must not be reported as a failing gate. 120 of the older suites bind a
+   hard-coded port; the newer ones read MT5_HTTP_PORT/MT5_WS_PORT. Retrying with an
+   override only helps the newer ones, so the retry reports the collision either
+   way instead of silently "passing". */
+function looksLikePortCollision(r) {
+  const out = (r.out || '') + '\n' + (r.err || '');
+  return /WinError 10013|PermissionError.*10013|Address already in use|EADDRINUSE|http\/provider did not come up/i.test(out)
+    && !/^\s+(FAIL|  FAIL)/m.test(r.out || '');
+}
+
 async function runWithRetry(py, file) {
   let last = null;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -313,6 +329,15 @@ async function runWithRetry(py, file) {
     }
     last = await runSuite(py, file);
     if (last.ok) { last.retried = attempt > 0; return last; }
+    if (looksLikePortCollision(last)) {
+      /* a DIFFERENT pair, offset from the base the suite chose, for the suites
+         that honour the env override */
+      const alt = 9200 + (attempt * 7);
+      last = await runSuite(py, file, { MT5_HTTP_PORT: String(alt), MT5_WS_PORT: String(alt + 2) });
+      if (last.ok) { last.retried = true; last.portRetry = true; return last; }
+      if (!looksLikeBootTimeout(last) && !looksLikePortCollision(last)) return last;
+      continue;
+    }
     if (!looksLikeBootTimeout(last)) return last;
   }
   last.retried = true;

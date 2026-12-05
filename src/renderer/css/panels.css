@@ -946,3 +946,21 @@ button.tst-chip.off i { background: var(--text-dim); }
 }
 .tst-deep-btn:hover { background: rgba(41, 98, 255, .28); }
 .tst-deep-btn:disabled { opacity: .6; cursor: default; }
+
+/* ROUND351 / P13-01: the panel profiler table in Diagnostics. */
+#dg-perf-wrap { margin: 6px 10px 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+.dg-perf-head { display: flex; align-items: center; gap: 8px; }
+.dg-perf-title { font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: .03em; }
+.dg-perf-sum { font-size: 10px; color: var(--text-dim); margin-left: auto; }
+#dg-perf-toggle { font-size: 10px; min-width: 42px; }
+#dg-perf { margin-top: 4px; max-height: 180px; overflow-y: auto; }
+.dg-perf-row {
+  display: grid; grid-template-columns: 1fr 42px 52px 44px 46px 52px;
+  gap: 4px; padding: 3px 0; font-size: 10.5px; border-bottom: 1px solid rgba(120,123,134,.12);
+  font-variant-numeric: tabular-nums;
+}
+.dg-perf-row.dg-perf-hot .dg-perf-ms { color: var(--red); font-weight: 600; }
+.dg-perf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dg-perf-n, .dg-perf-avg, .dg-perf-rps, .dg-perf-size { color: var(--text-dim); text-align: right; }
+.dg-perf-ms { text-align: right; }
+.dg-perf-empty { font-size: 10.5px; color: var(--text-dim); padding: 4px 0; }

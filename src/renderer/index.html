@@ -295,6 +295,16 @@
               </span>
             </div>
             <div id="dg-data"></div>
+            <!-- ROUND351 / roadmap P13-01: the panel profiler. Which panel is
+                 expensive, how often it redraws, and roughly how much it retains. -->
+            <div id="dg-perf-wrap">
+              <div class="dg-perf-head">
+                <span class="dg-perf-title">Panel profiler</span>
+                <button class="mini-btn" id="dg-perf-toggle" title="Start / stop measuring"></button>
+                <span class="dg-perf-sum" id="dg-perf-sum"></span>
+              </div>
+              <div id="dg-perf"></div>
+            </div>
             <div id="dg-filters">
               <div id="dg-levels">
                 <button class="dg-lvl active" data-lvl="debug" title="Debug">DBG</button>

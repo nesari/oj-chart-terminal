@@ -22,6 +22,7 @@ import { App } from '../../../core/state.js';
 import { UI } from '../drawing/ui.js';
 import { Manager } from '../chart/manager.js';
 import { PineUI } from '../chart/pine-ui.js';
+import { Profiler } from './panel-profiler.js'; /* ROUND351 / P13-01 */
 
 const DOM_CAP = 600;
   let viewPaused = false;
@@ -313,6 +314,59 @@ const DOM_CAP = 600;
     $('dg-export').addEventListener('click', exportLog);
     $('dg-selftest').addEventListener('click', () => { selftest(); });
     $('dg-probe').addEventListener('click', () => { probeSymbol(); });
+    /* ROUND351 / P13-01: the panel profiler toggle + table. It starts OFF: an
+       always-on profiler is a permanent tax for a diagnostic nobody is reading. */
+    try {
+      const tog = $('dg-perf-toggle');
+      if (tog && !tog._wired) {
+        tog._wired = true;
+        const paint = () => {
+          const on = Profiler.on();
+          tog.classList.toggle('active', on);
+          tog.title = on ? 'Stop measuring panel renders' : 'Start measuring panel renders';
+          tog.textContent = on ? 'Stop' : 'Start';
+          const box = $('dg-perf');
+          const sum = $('dg-perf-sum');
+          if (!box) return;
+          const all = Profiler.all();
+          if (!all.length) {
+            box.innerHTML = '<div class="dg-perf-empty">' + (on ? 'measuring…' : 'off') + '</div>';
+            if (sum) sum.textContent = '';
+            return;
+          }
+          box.innerHTML = all.map((p) => {
+            const cls = p.lastMs > 16 ? 'dg-perf-hot' : '';
+            return '<div class="dg-perf-row ' + cls + '">'
+              + '<span class="dg-perf-name">' + p.name + '</span>'
+              + '<span class="dg-perf-n">' + p.renders + '</span>'
+              + '<span class="dg-perf-ms">' + p.lastMs.toFixed(1) + 'ms</span>'
+              + '<span class="dg-perf-avg">' + p.avgMs.toFixed(1) + '</span>'
+              + '<span class="dg-perf-rps">' + p.rendersPerSec.toFixed(1) + '/s</span>'
+              + '<span class="dg-perf-size">' + (p.sizeBytes ? Profiler.fmtBytes(p.sizeBytes) : '—') + '</span>'
+              + '</div>';
+          }).join('');
+          const s = Profiler.summary();
+          if (sum) sum.textContent = s.panels + ' panels · slowest ' + (s.slowest ? s.slowest.name : '—')
+            + ' ' + (s.slowest ? s.slowest.lastMs.toFixed(1) : '0') + 'ms'
+            + (s.over16 ? ' · ' + s.over16 + ' over 16ms' : '');
+        };
+        tog.addEventListener('click', () => {
+          if (Profiler.on()) Profiler.disable(); else { Profiler.reset(); Profiler.enable(); }
+          paint();
+        });
+        /* repaint while the tab is visible; it is a diagnostic, so a second of
+           latency is fine and a timer per frame would defeat the point */
+        if (!this._perfTimer && typeof setInterval === 'function') {
+          this._perfTimer = setInterval(() => {
+            const wrap = document.getElementById('dg-perf-wrap');
+            if (!wrap || !wrap.offsetParent) return;
+            if (Profiler.on()) paint();
+          }, 1000);
+        }
+        this._paintPerf = paint;
+        paint();
+      }
+    } catch (e) { /* a diagnostic must never break the panel */ }
     $('dg-pause').addEventListener('click', () => {
       viewPaused = !viewPaused;
       $('dg-pause').classList.toggle('active', viewPaused);

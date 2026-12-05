@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from e2e_teardown import kill_proc  # ROUND288: whole-tree cleanup on Windows
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-PORT_HTTP, PORT_WS = 8989, 8817
+PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '8989')), int(os.environ.get('MT5_WS_PORT', '8817'))
 FAILS = []
 
 try:
