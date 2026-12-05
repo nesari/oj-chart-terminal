@@ -171,12 +171,22 @@ const PANEL_SUITES = [
   'e2e_round339_scale_menu.py',         /* P8-03 */
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_tpo.py',               /* P12c */
+  'e2e_round316_footprint.py',         /* P12c-02 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
 
 /* Per attempt. A cold Windows runner needs ~30s for a heavy suite; the retry
    path may therefore take up to twice this. */
 let TIME_LIMIT_MS = 90_000;
+/* ROUND349: the numeric audit now walks 77 indicators and stacks 44 of them into
+   one host, which takes ~90s on its own — exactly on the old ceiling, so it was
+   reported as "FAIL 90414ms" with no failing assertion. A heavy suite gets its own
+   budget rather than a raised global one, so a genuinely hung light suite still
+   fails quickly. */
+const TIME_LIMIT_OVERRIDES = {
+  'audit_r303_indicator_math.py': 240_000,
+};
+const timeLimitFor = (file) => TIME_LIMIT_OVERRIDES[file] || TIME_LIMIT_MS;
 
 function findPython() {
   for (const cmd of ['python', 'python3', 'py']) {
@@ -236,7 +246,7 @@ function runSuite(py, file) {
     const timer = setTimeout(() => {
       killTree(child);
       resolve({ file, ok: false, ms: Date.now() - started, out, err: err + '\n(timed out)' });
-    }, TIME_LIMIT_MS);
+    }, timeLimitFor(file));
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('close', (code) => {
@@ -417,6 +427,15 @@ async function main() {
   console.log(`[e2e] running ${files.length} suite(s)${shardArg ? ` (shard ${shardArg.index}/${shardArg.total})` : ''}`);
   const results = [];
   for (const f of files) {
+    /* ROUND349: a HEAVY suite that ran to ~90s leaves the machine hot — the next
+       suite's first assertion sees a browser competing with the previous run's
+       Chromium teardown and fails on timing, then passes standalone. Give the OS
+       a moment to reap after a heavy suite specifically, not after every one. */
+    if (results.length && TIME_LIMIT_OVERRIDES[results[results.length - 1].file]) {
+      /* proportional to how long that suite ran: a 90s suite needs more than a
+         5s suite's teardown. 8s after a heavy run was measured to be enough. */
+      await sleep(8000);
+    }
     process.stdout.write(`[e2e] ${f} ... `);
     const r = await runWithRetry(py, f);
     results.push(r);

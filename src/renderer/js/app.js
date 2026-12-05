@@ -67,6 +67,7 @@ import * as Dividends from './panels/dividends.js'; /* ROUND335 */
 import * as ChartStyles from './chart/styles.js'; /* ROUND337 */
 import { VolumeProfileOverlay } from './chart/volume-profile-overlay.js'; /* ROUND338 */
 import { TpoOverlay } from './chart/tpo-overlay.js'; /* ROUND348 */
+import { FootprintOverlay } from './chart/footprint-overlay.js'; /* ROUND349 */
 import * as VolumeProfile from './chart/volume-profile.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
@@ -254,6 +255,7 @@ function boot() {
          so it must be in place before the first render pass. */
       try { VolumeProfileOverlay.init(); } catch (e) { Log.debug('chart', 'volume profile init failed', e); }
       try { TpoOverlay.init(); } catch (e) { Log.debug('chart', 'TPO init failed', e); }
+      try { FootprintOverlay.init(); } catch (e) { Log.debug('chart', 'footprint init failed', e); }
       OneClick.init(); /* ROUND108: the per-chart Buy/Sell one-click widget */
       TradeHistory.init(); /* ROUND98 (user request): trade history on the chart + right-click toggle */
       /* ROUND86 (user request): Replay trading suite boot — AFTER the chart
@@ -535,6 +537,7 @@ function boot() {
       ChartStyles,
       VolumeProfileOverlay,
       TpoOverlay,
+      FootprintOverlay,
       VolumeProfile,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,

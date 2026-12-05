@@ -29,6 +29,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const UNIT = path.join(ROOT, 'tests', 'unit');
 const CORE = path.join(ROOT, 'src', 'core');
 const TIMEOUT_MS = 90_000;
+/* ROUND349: V8 coverage instrumentation makes the two TIMING suites far slower
+   than a plain run — measured 98.6s (round266) and 305s (round281) with
+   NODE_V8_COVERAGE set, against a 90s ceiling. Both were reported as "unit suites
+   failed, coverage is incomplete" on every coverage run, which read like a product
+   regression. They get their own budget here, the same way run-unit.mjs already
+   overrides round281. */
+const TIMEOUT_OVERRIDES = {
+  'test_round266_ci_timing_gate.mjs': 240_000,
+  'test_round281_corpus_budget.mjs': 600_000,
+};
+const timeoutFor = (file) => TIMEOUT_OVERRIDES[file] || TIMEOUT_MS;
 const CONCURRENCY = process.env.CI ? 2 : 4;
 const SERIAL = new Set(['verify_pine80.mjs', 'test_round266_ci_timing_gate.mjs', 'test_round281_corpus_budget.mjs']);
 
@@ -46,7 +57,7 @@ function runSuite(file, env) {
     const child = spawn(process.execPath, [path.join(UNIT, file)], {
       cwd: ROOT, stdio: 'ignore', windowsHide: true, env,
     });
-    const timer = setTimeout(() => { try { child.kill(); } catch (e) {} }, TIMEOUT_MS);
+    const timer = setTimeout(() => { try { child.kill(); } catch (e) {} }, timeoutFor(file));
     child.on('close', (code) => { clearTimeout(timer); resolve({ file, code }); });
   });
 }
