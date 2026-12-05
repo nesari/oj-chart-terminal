@@ -964,3 +964,41 @@ button.tst-chip.off i { background: var(--text-dim); }
 .dg-perf-n, .dg-perf-avg, .dg-perf-rps, .dg-perf-size { color: var(--text-dim); text-align: right; }
 .dg-perf-ms { text-align: right; }
 .dg-perf-empty { font-size: 10.5px; color: var(--text-dim); padding: 4px 0; }
+
+/* ROUND352 / P13-02: the help sheet and the first-run offer strip. */
+.help-dialog { max-width: 560px; max-height: 78vh; display: flex; flex-direction: column; }
+.help-head { display: flex; align-items: center; gap: 8px; }
+.help-title { font-size: 14px; font-weight: 600; }
+.help-q {
+  margin-left: auto; background: var(--panel2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px; font-size: 11px; padding: 3px 6px; width: 150px;
+}
+.help-edit { font-size: 10.5px; background: transparent; color: var(--accent, #2962ff); border: 0; cursor: pointer; }
+.help-body { overflow-y: auto; margin: 8px 0; padding-right: 4px; }
+.help-sec { font-size: 10.5px; font-weight: 700; color: var(--text-dim); text-transform: uppercase;
+  letter-spacing: .04em; margin: 10px 0 4px; }
+.help-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; font-size: 12px;
+  border-bottom: 1px solid rgba(120,123,134,.1); }
+.help-name { flex: 1; }
+.help-row.help-overridden .help-name::after { content: ' *'; color: var(--accent, #2962ff); }
+.help-keys { display: inline-flex; align-items: center; gap: 2px; }
+.help-keys kbd {
+  font: 10px/1.4 "Segoe UI", Arial, sans-serif; background: var(--panel2);
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 3px;
+  padding: 1px 5px; color: var(--text);
+}
+.help-keys i { font-style: normal; color: var(--text-dim); font-size: 9px; }
+.help-empty { font-size: 11px; color: var(--text-dim); padding: 10px 0; }
+.help-foot { font-size: 10px; color: var(--text-dim); text-align: center; }
+.help-offer {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; z-index: 40;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 11.5px;
+}
+.help-offer-text { color: var(--text); }
+.help-offer-btn {
+  font-size: 11px; font-weight: 600; background: var(--accent, #2962ff); color: #fff;
+  border: 0; border-radius: 4px; padding: 3px 10px; cursor: pointer;
+}
+.help-offer-btn.help-offer-no { background: transparent; color: var(--text-dim); }

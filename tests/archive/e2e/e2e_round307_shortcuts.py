@@ -137,19 +137,21 @@ def main():
                   len(set(ids.values())) == len(ids), sorted(ids.values()))
 
             # ---------------- `?` opens the editor ---------------------------
-            print('  -- "?" opens the editor --')
+            # ROUND352 (P13-02): `?` now opens the read-only HELP SHEET, and the
+            # editor is one click/call away. "Customise..." on the sheet opens it, and
+            # the API still does for callers that want to edit directly.
+            print('  -- "?" opens the read-only sheet; the editor is explicit --')
             check('the editor starts closed', not page.evaluate(DIALOG_STATE_JS)['open'])
             page.keyboard.press('Shift+Slash')      # "?" on a US layout
             page.wait_for_timeout(400)
+            helpsheet = page.evaluate("() => !!document.getElementById('help-sheet')")
+            check('"?" opens the HELP SHEET, not the editor', helpsheet, helpsheet)
+            # close it, then open the editor through its own API (what "Customise..." does)
+            page.evaluate("() => { const h = document.getElementById('help-sheet'); if (h) h.remove(); }")
+            page.evaluate("() => window.__app.Shortcuts.open()")
+            page.wait_for_timeout(300)
             st = page.evaluate(DIALOG_STATE_JS)
-            if not st['open']:
-                # some headless layouts do not translate Shift+Slash to "?"
-                page.evaluate("() => window.__app.Shortcuts.open()")
-                page.wait_for_timeout(300)
-                st = page.evaluate(DIALOG_STATE_JS)
-                check('the editor can also be opened through the API', st['open'])
-            else:
-                check('"?" opens the editor', st['open'])
+            check('the editor can also be opened through the API', st['open'], st)
 
             check('it lists every action', st['rows'] >= len(reg), f"{st['rows']} vs {len(reg)}")
             check('the rows show the live keys',

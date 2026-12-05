@@ -174,6 +174,7 @@ const PANEL_SUITES = [
   'e2e_round316_footprint.py',         /* P12c-02 */
   'e2e_round316_deep_backtest.py',     /* P12d */
   'e2e_round316_profiler.py',          /* P13-01 */
+  'e2e_round316_help.py',              /* P13-02 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
 

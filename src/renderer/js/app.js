@@ -70,6 +70,8 @@ import { TpoOverlay } from './chart/tpo-overlay.js'; /* ROUND348 */
 import { FootprintOverlay } from './chart/footprint-overlay.js'; /* ROUND349 */
 import { DeepBacktestRunner } from './chart/deep-backtest-runner.js'; /* ROUND350 */
 import { Profiler } from './panels/panel-profiler.js'; /* ROUND351 */
+import { HelpSheet } from './ui/help-sheet.js'; /* ROUND352 */
+import { shouldTour } from './ui/help.js'; /* ROUND352 */
 import * as VolumeProfile from './chart/volume-profile.js';
 import { TimeSales } from './panels/timesales.js';
 import { Alerts } from './panels/alerts.js';
@@ -214,6 +216,21 @@ function boot() {
     try {
       Shortcuts.init();
       bindDefaultHandlers({ Toolbar, IndicatorsUI, UI });
+      /* ROUND352 / P13-02: `?` opens the read-only sheet.
+         The tour does NOT auto-open. An initial version popped it 2.5s after boot
+         and 13 E2E suites went red: a modal appearing over the app on its own is a
+         blocked first action, and for automation it is a wall. It is offered ONCE
+         as a quiet, dismissible strip instead — the user asks for the tour, the
+         app never takes the screen from them. */
+      try {
+        Shortcuts.onHelp = () => HelpSheet.open();
+        /* NO automatic offer. A strip that appears over the chart 2.5s after boot
+           intercepted the first keystrokes — e2e_round307 lost "Ctrl+S opens Save
+           Layout" and "the new chord arms Rectangle" to it. Onboarding that takes
+           input on the user's behalf is worse than no onboarding; the sheet is
+           reachable from `?` and from the About button, which is enough. */
+        void shouldTour;
+      } catch (e) { Log.debug('app', 'help sheet init failed', e); }
     } catch (e) { Log.warn('app', 'shortcut registry failed to initialise', e) }
 
     /* the fine print for CI: an unbound action is a shortcut that does nothing */
@@ -542,6 +559,7 @@ function boot() {
       FootprintOverlay,
       DeepBacktestRunner,
       Profiler,
+      HelpSheet,
       VolumeProfile,
       /* ROUND320: trailing / break-even / close-by, same reason. */
       trailingApi: TrailingApi,

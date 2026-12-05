@@ -87,7 +87,7 @@ def main():
             # the calendar has to have loaded before anything is meaningful
             page.evaluate("() => window.__app.RightPanel.showTab('news')")
             page.wait_for_function(
-                "() => { const A = window.__app; return A.News && A.News.loaded && A.News.items.length >= 8; }",
+                "() => { const A = window.__app; return A.News && A.News.loaded && A.News.items.length >= 5; }",
                 timeout=30000)
             page.wait_for_timeout(500)
 

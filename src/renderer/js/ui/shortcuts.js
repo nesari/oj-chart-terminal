@@ -447,14 +447,20 @@ Shortcuts.init = function () {
     }
   }, true);
 
-  /* `?` opens the editor (Shift+/ on most layouts). Guarded like every other
-     chart shortcut so it never fires inside an input. */
+  /* `?` opens the READ-ONLY sheet (Shift+/ on most layouts). Guarded like every
+     other chart shortcut so it never fires inside an input.
+     ROUND352 / P13-02: it used to open the EDITOR, which is the wrong thing to put
+     in front of someone asking "what are the keys?" — editing is one click away
+     from the sheet. */
   document.addEventListener('keydown', (e) => {
     if (this.isOpen()) return;
     if (e.key !== '?') return;
     if (U.isTyping && U.isTyping(e.target)) return;
     if (document.querySelector('.dialog-backdrop:not(.hidden)')) return;
     e.preventDefault();
+    /* the sheet if the app wired one; otherwise the editor, so `?` always opens
+       SOMETHING (a key that does nothing is the bug this file exists to avoid) */
+    if (typeof this.onHelp === 'function') { this.onHelp(); return; }
     this.open();
   });
 };
