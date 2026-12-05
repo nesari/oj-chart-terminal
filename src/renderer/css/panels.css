@@ -935,3 +935,14 @@ button.tst-chip.off i { background: var(--text-dim); }
 .scr-row.scr-bad .scr-value { color: var(--text-dim); }
 .scr-row.scr-bad .scr-error { color: var(--red); }
 .scr-empty { padding: 10px 12px; font-size: 11px; color: var(--text-dim); }
+
+/* ROUND350 / P12d: the deep-backtest button in the tester toolbar. Styled like a
+   pill so it sits with the range/capital chips, but it is a real button. */
+.tst-deep-btn {
+  margin-left: auto; font-size: 11px; font-weight: 600;
+  color: var(--text); background: rgba(41, 98, 255, .16);
+  border: 1px solid rgba(41, 98, 255, .5); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer;
+}
+.tst-deep-btn:hover { background: rgba(41, 98, 255, .28); }
+.tst-deep-btn:disabled { opacity: .6; cursor: default; }

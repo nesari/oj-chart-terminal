@@ -172,6 +172,7 @@ const PANEL_SUITES = [
   'e2e_round316_nontime.py',           /* P12 */
   'e2e_round316_tpo.py',               /* P12c */
   'e2e_round316_footprint.py',         /* P12c-02 */
+  'e2e_round316_deep_backtest.py',     /* P12d */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
 

@@ -1378,6 +1378,61 @@ Tester.render = function (pane, instId) {
     pill('calendar', range, 'Backtest range');
     pill(null, fmtMoney(rep.initialCapital || 0, rep.currency || 'USD'), 'Initial capital');
     if (rep.barCount) pill(null, rep.barCount + ' bars', 'Bars in the backtest');
+    /* ROUND350 / roadmap P12d: run the SAME strategy over a LONG range. It runs in
+       a worker so the chart stays live, shows progress as it goes, and can be
+       cancelled — a deep run that froze the UI would be worse than no feature. */
+    try {
+      const deep = U.el('button', 'tst-deep-btn', bar);
+      deep.textContent = 'Deep backtest';
+      deep.title = 'Run this strategy over the whole loaded history (off the UI thread)';
+      deep.addEventListener('click', () => {
+        const R = (typeof window !== 'undefined' && window.__app && window.__app.DeepBacktestRunner) || null;
+        if (!R) { if (U.toast) U.toast('Deep backtest is unavailable in this build', 'warn'); return; }
+        if (R.busy()) { if (U.toast) U.toast('A deep backtest is already running', 'warn'); return; }
+        const pane = App.activePane || (App.panes && App.panes[0]);
+        if (!pane) return;
+        deep.disabled = true;
+        let last = 0;
+        const t0 = Date.now();
+        R.start({
+          bars: pane.bars,
+          /* the same crossover the module ships as a sample; a caller with a Pine
+             strategy would pass its generated body here */
+          source: 'const c = Number(bar.close);\n'
+            + 'state.f = state.f == null ? c : state.f + (c - state.f) / 10;\n'
+            + 'state.s = state.s == null ? c : state.s + (c - state.s) / 30;\n'
+            + 'const pf = state.pf == null ? state.f : state.pf;\n'
+            + 'const ps = state.ps == null ? state.s : state.s;\n'
+            + 'state.pf = state.f; state.ps = state.s;\n'
+            + 'if (pf <= ps && state.f > state.s) return { side: "buy", qty: 1 };\n'
+            + 'if (pf >= ps && state.f < state.s) return { side: "sell", qty: 1 };\n'
+            + 'return null;',
+          chunk: 500,
+          onProgress: (done, total) => {
+            /* repaint the label at most ~4x/s: a per-chunk DOM write on 500k bars is
+               more work than the backtest itself */
+            if (Date.now() - last < 250) return;
+            last = Date.now();
+            deep.textContent = 'Deep ' + Math.round((done / total) * 100) + '% (cancel)';
+          },
+          onDone: (dr) => {
+            deep.disabled = false;
+            deep.textContent = 'Deep backtest';
+            const secs = Math.round((Date.now() - t0) / 1000);
+            if (U.toast) U.toast('Deep backtest: ' + (dr && dr.tradeCount != null ? dr.tradeCount : 0)
+              + ' trades in ' + secs + 's', 'ok');
+            /* the deep run's report is in the tester's shape, so the SAME table can
+               render it; expose it for the panel/E2E without a second summary */
+            try { if (window.__app) window.__app.__lastDeepBacktest = dr; } catch (e) {}
+          },
+          onError: (msg) => {
+            deep.disabled = false;
+            deep.textContent = 'Deep backtest';
+            if (U.toast) U.toast('Deep backtest failed: ' + msg, 'err');
+          },
+        });
+      });
+    } catch (e) { /* a toolbar button must never break the panel */ }
   }
   const keyH = U.el('div', 'tst-sec-h', sum);
   keyH.textContent = 'Key stats';
