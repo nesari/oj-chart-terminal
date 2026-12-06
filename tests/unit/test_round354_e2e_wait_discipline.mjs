@@ -101,7 +101,10 @@ console.log('[3] the ROUND354 conversions stay converted');
     'e2e_round319_ladder.py',
     'e2e_round310_watchlists.py',
   ];
+  const listed = new Set(panelSuites());
   for (const f of converted) {
+    /* a converted suite removed from the gate would silently stop running it */
+    ok(listed.has(f), f + ' is still in PANEL_SUITES');
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) { ok(false, f + ' exists'); continue; }
     const s = fs.readFileSync(p, 'utf8');
@@ -127,7 +130,9 @@ console.log('[4] the eleven boot-sleep conversions use settle_boot');
     'e2e_round322_trade_sound.py',
     'e2e_round323_history_csv.py',
   ];
+  const listed = new Set(panelSuites());
   for (const f of boot) {
+    ok(listed.has(f), f + ' is still in PANEL_SUITES');
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) { ok(false, f + ' exists'); continue; }
     const s = fs.readFileSync(p, 'utf8');
