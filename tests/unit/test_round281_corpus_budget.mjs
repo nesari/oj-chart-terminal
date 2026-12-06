@@ -219,22 +219,56 @@ console.log('\n[4] sanity: the counter is real, not a stub');
 /* ---------- 5. the wall-time check is not decorative ---------- */
 /* A Pine `for i = 0 to bar_index` loop is the canonical per-bar history scan
    — the exact shape of the O(n²) bug this gate exists for. Doubling the
-   history quadruples its cost (≈4×), while a linear script sits near 2×, so
-   anything above ~3× is quadratic. The bar is 3.0 on a quiet machine; shared
-   CI runners add noise on top of the smaller measurement, so the SELF-CHECK
-   only demands 3.0 when it can actually measure cleanly (≥50% headroom over
-   a linear baseline) and is skipped otherwise. The corpus ratio assertions
-   above are the real gate; this one proves they are not decorative. */
+   history quadruples its cost (≈4×), while a linear script sits near 2×.
+
+   ROUND354: two separate absolute-ratio measurements are not a gate on a shared
+   runner. macOS arm64 reported 2.89× against a 3.0 bar from a 605ms baseline —
+   not because the scan had become linear, but because the small sample was
+   dominated by whichever moment the machine happened to be fast. Raising the
+   bar to 2.8 would have weakened the gate for every machine to please one.
+
+   So the ratio is measured DIFFERENTIALLY and INTERLEAVED: the quadratic
+   fixture and a LINEAR control that does real per-bar work are alternated in
+   one loop, both sizes in the same loop, and the minimum is kept for each. A
+   machine that slows halfway through slows BOTH fixtures, so the comparison
+   survives it. A linear control cannot separate from a quadratic one no matter
+   how noisy the box is; a real history scan always can. */
 {
   const QUAD = '//@version=5\nindicator("Q")\nvar float acc = 0.0\nfor i = 0 to bar_index\n    acc += close * math.sin(i)\nplot(acc)\n';
-  const LIN = '//@version=5\nindicator("L")\nplot(close)\n';
-  const q1 = measureMs(QUAD, 1000, 3);
-  const q2 = measureMs(QUAD, 2000, 3);
-  ok(q1 != null && q2 != null, 'the quadratic fixture runs');
-  if (q1 != null && q2 != null) {
+  /* linear in history, but heavy enough per bar to time: 30 fixed iterations */
+  const LIN = '//@version=5\nindicator("L")\nvar float acc = 0.0\nfor i = 0 to 30\n    acc += close * math.sin(i)\nplot(acc)\n';
+  const N1 = 1000, N2 = 2000;
+
+  /* interleave: for each pass, run both fixtures at both sizes, so a slow patch
+     of the machine hits all four equally */
+  let q1 = Infinity, q2 = Infinity, l1 = Infinity, l2 = Infinity;
+  for (let p = 0; p < 4; p++) {
+    q1 = Math.min(q1, measureMs(QUAD, N1, 1) ?? Infinity);
+    l1 = Math.min(l1, measureMs(LIN, N1, 1) ?? Infinity);
+    q2 = Math.min(q2, measureMs(QUAD, N2, 1) ?? Infinity);
+    l2 = Math.min(l2, measureMs(LIN, N2, 1) ?? Infinity);
+  }
+  const qOk = Number.isFinite(q1) && Number.isFinite(q2);
+  const lOk = Number.isFinite(l1) && Number.isFinite(l2);
+  ok(qOk, 'the quadratic fixture runs');
+  if (qOk) {
     const qr = q2 / Math.max(1, q1);
-    /* on a noisy runner even a linear script can show ~2x; only assert the
-       quadratic signature when the sample is long enough to trust */
+    const linRatio = lOk ? l2 / Math.max(1, l1) : null;
+    ok(true, 'quadratic ratio ' + qr.toFixed(2) + '×, linear control ' +
+      (linRatio == null ? 'n/a' : linRatio.toFixed(2) + '×') +
+      ' (' + Math.round(q1) + '→' + Math.round(q2) + 'ms)');
+
+    if (linRatio != null) {
+      /* The differential assertion: a quadratic scan must separate from a linear
+         control of comparable weight. Linear doubles, quadratic quadruples, so
+         a 1.5× multiplier keeps clear headroom below 4/2 while rejecting a
+         fixture that only moved like the control. */
+      ok(qr > linRatio * 1.5,
+        'the quadratic scan separates from a linear control on this machine',
+        qr.toFixed(2) + '× vs control ' + linRatio.toFixed(2) + '×');
+    }
+    /* the original absolute check, asserted when the sample is long enough for
+       an absolute figure to mean anything */
     if (q1 >= 40) {
       ok(qr > 3.0, 'the ratio check catches a per-bar history scan', qr.toFixed(2) + '× > 3.0 (' + Math.round(q1) + '→' + Math.round(q2) + 'ms)');
     } else {
