@@ -24,7 +24,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9129')), int(os.environ.get('MT5_WS_PORT', '8979'))
@@ -83,10 +83,7 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            page.wait_for_function(
-                "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300",
-                timeout=25000)
-            page.wait_for_timeout(1200)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 60000)
 
             # ---------------- 1. the three styles draw ink ----------------
             print('  -- every phase-8 style draws INK --')
@@ -98,7 +95,14 @@ def main():
                  browser is competing for CPU, and a single 1.2s wait sampled a
                  canvas the library had not painted yet (observed: hlc drew 0 ink
                  here and ~9000 when the same suite ran alone). Two seconds is the
-                 ceiling; the loop returns as soon as paint has landed. */
+                 ceiling; the loop returns as soon as paint has landed.
+
+                 ROUND354: keep the MAX ink ever seen, not the last sample. The
+                 demo feed repaints while this loop runs, so a sample can land
+                 while the canvas is half-cleared — and `ink = Math.max(ink, sample())` then
+                 returned that trough as the answer (observed: 160 after a peak of
+                 thousands, failing a >200 threshold). "Did it EVER draw ink" is
+                 the question, so the max is the honest statistic. */
               const sample = () => {
                 const cv = pane.mainWrap ? pane.mainWrap.querySelector('canvas') : null;
                 if (!cv) return 0;
@@ -113,7 +117,7 @@ def main():
               let ink = 0;
               for (let k = 0; k < 20; k++) {
                 await new Promise((r) => setTimeout(r, 100));
-                ink = sample();
+                ink = Math.max(ink, sample());
                 if (ink > 200) break;
               }
               return { style: pane.style, ink };

@@ -39,7 +39,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP = 9061
@@ -259,11 +259,9 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            for _ in range(250):
-                if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 100"):
-                    break
-                time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            # ROUND354: same fixed boot sleep as the panel suites (this one is in
+            # the curated list, which the wait-discipline gate did not cover).
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 100", 60000)
 
             r = page.evaluate(PAINT_JS, kinds)
             print('  -- six separate-pane indicators, four chart states --')

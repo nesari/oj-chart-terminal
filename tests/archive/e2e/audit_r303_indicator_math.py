@@ -43,7 +43,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP = 9075
@@ -1346,11 +1346,14 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            for _ in range(250):
-                if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 300"):
-                    break
-                time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            # ROUND354: this suite is in the CURATED list, not PANELS, so the
+            # wait-discipline gate did not see it — and it had the same fixed
+            # 2500ms boot sleep after a poll. It runs for ~83s, which is close
+            # enough to the gate's 90s ceiling that a slow runner hits the limit
+            # mid-audit with no output (the buffer is lost on kill). Waiting on the
+            # condition removes the sleep entirely and gives the audit its own
+            # headroom instead of stealing it.
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 60000)
 
             kinds = page.evaluate("() => window.__app.Indicators.all.map((d) => d.type)")
             # the shipped Pine source per type, so the audit reads DEFAULTS from

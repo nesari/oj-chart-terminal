@@ -244,21 +244,43 @@ function runSuite(py, file, envExtra) {
       windowsHide: true,
       /* a port-collision retry passes an alternate pair (only the suites that read
          MT5_HTTP_PORT/MT5_WS_PORT can honour it) */
-      env: envExtra ? Object.assign({}, process.env, envExtra) : process.env,
+      env: Object.assign({}, process.env, { PYTHONUNBUFFERED: '1' }, envExtra || {}),
       /* POSIX: a new process group so a timeout can signal the whole tree */
       detached: process.platform !== 'win32',
     });
     let out = '';
     let err = '';
+    /* ROUND354: remember the last few lines the child PRINTED, not just the whole
+       string. When the child is killed for running over its budget, `out` is
+       still useful — but if the suite buffered its output, the buffer never
+       reaches us and the gate reports a bare "FAIL 82700ms" with no reason at
+       all. Keeping a rolling tail as data arrives, and setting PYTHONUNBUFFERED
+       above, means a killed suite still explains itself. */
+    const this_tail = [];
+    let pendingOut = '';
+    const keepTail = (s) => {
+      const lines = s.split(/\r?\n/).filter((l) => l.length);
+      this_tail.push(...lines);
+      if (this_tail.length > 40) this_tail.splice(0, this_tail.length - 40);
+    };
     const timer = setTimeout(() => {
       killTree(child);
-      resolve({ file, ok: false, ms: Date.now() - started, out, err: err + '\n(timed out)' });
+      resolve({ file, ok: false, ms: Date.now() - started, out, err: err + '\n(timed out)',
+                tail: this_tail.slice(-20) });
     }, timeLimitFor(file));
-    child.stdout.on('data', (d) => { out += d; });
+    child.stdout.on('data', (d) => {
+      out += d;
+      pendingOut += d;
+      /* split on complete lines only, so a message is not cut in half */
+      const idx = pendingOut.lastIndexOf('\n');
+      if (idx >= 0) { keepTail(pendingOut.slice(0, idx)); pendingOut = pendingOut.slice(idx + 1); }
+    });
     child.stderr.on('data', (d) => { err += d; });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ file, ok: code === 0, ms: Date.now() - started, out, err });
+      if (pendingOut) keepTail(pendingOut);
+      resolve({ file, ok: code === 0, ms: Date.now() - started, out, err,
+                tail: this_tail.slice(-20) });
     });
   });
 }
@@ -470,7 +492,14 @@ async function main() {
     const summary = (r.out.split(/\r?\n/).reverse().find((l) => /all green|failed|FAIL/.test(l)) || '').trim();
     console.log(r.ok ? 'ok' : 'FAIL', `${r.ms}ms${r.retried ? ' (retried)' : ''}${summary ? ' — ' + summary : ''}`);
     if (!r.ok) {
-      const tail = (r.out + '\n' + r.err).split(/\r?\n/).filter((l) => l.includes('FAIL') || l.includes('Error') || l.includes('Traceback')).slice(0, 8);
+      /* ROUND354: print the TAIL, not just lines that happen to contain "FAIL".
+         A suite that dies on a Python traceback, or prints its own summary in a
+         shape the filter does not know, was failing with no reason in the log at
+         all — a red gate nobody can act on. The rolling tail survives even when
+         the child was killed for running over its budget. */
+      const all = (r.out + '\n' + r.err).split(/\r?\n/);
+      let tail = all.filter((l) => l.includes('FAIL') || l.includes('Error') || l.includes('Traceback')).slice(0, 8);
+      if (!tail.length) tail = (r.tail && r.tail.length) ? r.tail.slice(-10) : all.slice(-10);
       for (const l of tail) console.log('      ' + l.trim());
     }
   }

@@ -42,13 +42,15 @@ const ok = (cond, label, extra) => {
   else { fail++; console.log('  FAIL ' + label + (extra === undefined ? '' : ' - ' + JSON.stringify(extra))); }
 };
 
-/** The gate's own list — read, never duplicated. A copy would drift. */
-function panelSuites() {
+/** The gate's own lists — read, never duplicated. A copy would drift. */
+function suiteList(name) {
   const src = fs.readFileSync(GATE, 'utf8');
-  const m = /const PANEL_SUITES = \[([\s\S]*?)\n\];/.exec(src);
-  if (!m) throw new Error('PANEL_SUITES not found in ' + GATE);
+  const m = new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\n\\];').exec(src);
+  if (!m) throw new Error(name + ' not found in ' + GATE);
   return [...m[1].matchAll(/'([^']+\.py)'/g)].map((x) => x[1]);
 }
+const panelSuites = () => suiteList('PANEL_SUITES');
+const curatedSuites = () => suiteList('CURATED');
 
 const count = (s, re) => (s.match(re) || []).length;
 const CONDITION_WAITS = /\b(settle|settle_boot|settle_quote|settle_dialog|settle_no_dialog)\s*\(|\.wait_for_function\s*\(/g;
@@ -71,12 +73,12 @@ console.log('[1] the shared helper exists and is dependency-free');
     'it imports only the standard library', imports.filter((i) => !allowed.has(i)));
 }
 
-console.log('[2] no gated panel suite is fixed-waits-only');
+console.log('[2] no gated suite is fixed-waits-only');
 {
   const suites = panelSuites();
   ok(suites.length >= 40, 'the gate list is read from the gate (' + suites.length + ' suites)');
   const blind = [];
-  for (const f of suites) {
+  for (const f of [...suites, ...curatedSuites()]) {
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) continue;        /* a not-yet-written suite is the gate's job, not this one */
     const s = fs.readFileSync(p, 'utf8');
@@ -85,8 +87,39 @@ console.log('[2] no gated panel suite is fixed-waits-only');
     if (sleeps > 0 && conds === 0) blind.push(f + ' (' + sleeps + ' fixed, 0 condition)');
   }
   ok(blind.length === 0,
-    'every suite that sleeps also waits on a condition at least once',
+    'every PANEL and CURATED suite that sleeps also waits on a condition at least once',
     blind);
+}
+
+console.log('[2b] no gated suite sleeps 1-3s right after the app appears');
+{
+  /* ROUND354: this is the specific shape that was converted fifteen times. A
+     suite that boots, reaches `#app:not(.hidden)` and then sleeps two seconds is
+     guessing at how long the manager + trade stack take. The condition it needs
+     is `bars.length` (or a settle/wait_for_function on the same thing). Checked
+     for BOTH lists because the audit suite that broke CI was in CURATED and the
+     first version of this gate only looked at PANELS.
+
+     The check is "a 1-3s sleep in the WINDOW between the app becoming visible
+     and the first real condition". A sleep after a condition (e.g. one frame for
+     a repaint) is a different thing and is not flagged. */
+  const bad = [];
+  for (const f of [...panelSuites(), ...curatedSuites()]) {
+    const p = path.join(E2E, f);
+    if (!fs.existsSync(p)) continue;
+    const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
+    const i = lines.findIndex((l) => /wait_for_selector\('#app/.test(l));
+    if (i < 0) continue;
+    const window = [];
+    for (let k = i + 1; k < Math.min(lines.length, i + 14) && window.length < 8; k++) {
+      const t = lines[k].trim();
+      if (t) window.push(t);
+    }
+    const condAt = window.findIndex((t) => /settle\(|wait_for_function|bars\.length/.test(t));
+    const before = condAt < 0 ? window : window.slice(0, condAt);
+    if (before.some((t) => /wait_for_timeout\((?:1[0-9]00|2[0-9]00|3000)\)/.test(t))) bad.push(f);
+  }
+  ok(bad.length === 0, 'no suite sleeps 1-3s before waiting on a condition', bad);
 }
 
 console.log('[3] the ROUND354 conversions stay converted');
@@ -173,6 +206,58 @@ console.log('[6] the ladder does not wait for a tick to show its own pane');
     ok(/Number\.isFinite\(px\)/.test(fn[1]) && /px\s*<=\s*0/.test(fn[1]),
       'and refuses a missing/zero price instead of inventing one');
   }
+}
+
+console.log('[6b] the load gate covers the suites that only failed in the full run');
+{
+  /* ROUND320/321/323 passed standalone and failed in the panel run, because the
+     panel run is where other suites have just held the ports and the CPU. If they
+     are not in the load gate, the only way to discover that again is a 40-minute
+     panel run. */
+  const p = path.join(ROOT, 'scripts', 'checks', 'e2e-load-gate.py');
+  ok(fs.existsSync(p), 'the load gate exists');
+  const src = fs.readFileSync(p, 'utf8');
+  for (const f of ['e2e_round320_trailing.py', 'e2e_round321_oco.py', 'e2e_round323_history_csv.py']) {
+    ok(src.includes(f), f + ' is in the load gate list');
+  }
+  /* and its retry policy must match the real gate, or it reports failures the
+     real gate would have accepted */
+  ok(/def looks_like_boot_timeout/.test(src), 'the load gate classifies boot timeouts');
+  ok(/ASSERT_FAIL/.test(src), 'and refuses to retry a suite that reached its assertions');
+  ok(/def run_with_retry/.test(src), 'and mirrors the real gate\'s retry');
+}
+
+console.log('[6c] the ink probe reports the PEAK, not the last sample');
+{
+  /* ROUND354: the demo feed repaints while the probe samples, so `ink = sample()`
+     returned a trough as the answer — 160 after a peak of thousands, against a
+     >200 threshold. That is the whole failure, and it cannot be reproduced on
+     demand (it needs the sample to land mid-clear), so the guard has to be
+     structural rather than a re-run. */
+  const p = path.join(E2E, 'e2e_round313_chart_core.py');
+  const s = fs.readFileSync(p, 'utf8');
+  ok(/ink = Math\.max\(ink, sample\(\)\)/.test(s),
+    'the style probe keeps the maximum ink seen');
+  ok(!/^\s+ink = sample\(\);/m.test(s),
+    'it does not overwrite the peak with the most recent sample');}
+
+console.log('[7] a failing suite explains itself in the gate log');
+{
+  /* ROUND354: CI failed audit_r303 with a bare "FAIL 82700ms" and NOTHING else.
+     The gate filtered the tail down to lines containing FAIL/Error/Traceback, and
+     when the child was killed for running over budget its buffered output never
+     arrived, so the filter matched nothing and printed nothing. A red gate that
+     cannot say why is worse than no gate: someone has to reproduce the failure
+     blind. Two fixes are pinned here. */
+  const src = fs.readFileSync(GATE, 'utf8');
+  ok(/PYTHONUNBUFFERED/.test(src),
+    'the gate runs suites unbuffered, so output survives a kill');
+  ok(/r\.tail/.test(src),
+    'the gate keeps a rolling tail of printed lines, not only the full string');
+  ok(!/if \(!tail\.length\) return;/.test(src),
+    'the failure printer never silently prints nothing');
+  ok(/if \(!tail\.length\) tail =/.test(src),
+    'and falls back to the last lines when no FAIL-shaped line exists');
 }
 
 console.log(`\nROUND354 E2E wait discipline: ${pass} passed, ${fail} failed.`);

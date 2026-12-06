@@ -33,6 +33,12 @@ SUITES = [
     'e2e_round319_ladder.py',
     'e2e_round310_watchlists.py',
     'e2e_round309_consistency.py',
+    # ROUND354: these three place real orders and were the suites whose failure
+    # only appeared in the full panel run, never standalone — the exact case this
+    # gate exists to reproduce.
+    'e2e_round320_trailing.py',
+    'e2e_round321_oco.py',
+    'e2e_round323_history_csv.py',
 ]
 
 
