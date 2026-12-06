@@ -27,7 +27,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9094')), int(os.environ.get('MT5_WS_PORT', '8943'))
@@ -94,15 +94,19 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 200"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 8000)
 
             # ---------------- open it from the header ----------------
             print('  -- the ladder opens from the Trading header --')
             page.evaluate("() => window.__app.RightPanel.showTab('trade')")
-            page.wait_for_timeout(500)
+            settle(page, "() => !!window.__app.RightPanel", 2500)
             check('the ladder button exists', page.evaluate("() => !!document.getElementById('rtt-ladder')"))
             page.click('#rtt-ladder')
-            page.wait_for_timeout(800)
+            # ROUND354: wait for the LADDER HOST to be open with rows - the old
+            # fixed 800ms was masking the real condition. Waiting on the button's
+            # own visibility (an earlier draft) is always true and returns before
+            # the ladder has rendered anything.
+            settle(page, "() => { const h = document.getElementById('lad-host'); return !!h && !h.classList.contains('hidden'); }", 6000)
             opened = page.evaluate("""() => {
               const host = document.getElementById('lad-host');
               return {
@@ -115,25 +119,26 @@ def main():
             }""")
             check('the ladder host became visible', opened.get('visible') is True, opened)
 
-            # it needs ticks to have a mid; the demo feed ticks, so wait briefly
-            for _ in range(40):
-                if opened.get('rows'):
-                    break
-                page.wait_for_timeout(200)
-                opened = page.evaluate("""() => ({
-                  visible: !document.getElementById('lad-host').classList.contains('hidden'),
-                  rows: document.querySelectorAll('#lad-host .lad-row').length,
-                  note: (document.querySelector('#lad-host .lad-note') || {}).textContent || '',
-                  noteHidden: document.querySelector('#lad-host .lad-note')
-                    ? document.querySelector('#lad-host .lad-note').classList.contains('hidden') : null,
-                })""")
-            check('it rendered price rows', opened.get('rows', 0) > 10, opened.get('rows'))
+            # ROUND354: it must be populated the moment it opens — the pane already
+            # knows the last price, so "Waiting for ticks…" here was a panel
+            # pretending not to know what the chart next to it was drawing. This is
+            # asserted with NO wait loop on purpose: a wait loop would pass on the
+            # old code whenever a tick happened to arrive, and that timing is what
+            # made this suite flake under load.
+            check('it rendered price rows immediately (no tick needed)',
+                  opened.get('rows', 0) > 10, opened.get('rows'))
 
             # ---------------- the honest label ----------------
             print('  -- it says the depth is simulated --')
             check('a note explains the depth is simulated',
                   'simulated' in (opened.get('note') or '').lower(), opened.get('note'))
             check('the note is VISIBLE (no real book exists yet)', opened.get('noteHidden') is False, opened)
+
+            # ROUND354: the size bars are DERIVED from ticks by definition, so this
+            # one legitimately waits for a tick — but for the tick's EFFECT (a bar
+            # that is not zero-width), not for a guessed number of milliseconds.
+            settle(page, "() => [...document.querySelectorAll('#lad-host .lad-bar')]"
+                         ".some((b) => b.style.width && b.style.width !== '0%')", 8000)
 
             # ---------------- the rows are real, on the tick grid ----------------
             grid = page.evaluate("""() => {
@@ -171,7 +176,10 @@ def main():
               return { price, mid };
             }""")
             check('a level was clicked', not clicked.get('error'), clicked)
-            page.wait_for_timeout(800)
+            # ROUND354: the ticket fills IN PLACE in the Trading panel; wait for the
+            # filled ticket, not for a button that is always visible.
+            settle(page, "() => { const t = document.getElementById('trade-ticket') || document.querySelector('.trade-ticket, #tt-form');"
+                        " return !!t && !t.closest('.hidden'); }", 5000)
             # ROUND319: the order ticket is NOT a dialog — `Toolbar.openOrderTicket`
             # delegates to `TradeTicket.openTicket`, which fills the Trading panel's
             # ticket in place (a dialog was the old, dead implementation). The test
@@ -220,7 +228,6 @@ def main():
                 check('a "live book" badge appears instead', real.get('badgeShown') is True, real)
                 check('the badge says so', 'live' in (real.get('badgeText') or '').lower(), real.get('badgeText'))
                 page.evaluate("() => { window.__app.Ladder.clearBook(); window.__app.Ladder.render(); }")
-                page.wait_for_timeout(200)
                 back = page.evaluate("""() => {
                   const note = document.querySelector('#lad-host .lad-note');
                   return { hidden: note ? note.classList.contains('hidden') : null };
@@ -236,7 +243,7 @@ def main():
               const b = document.getElementById('rtt-ladder');
               if (b) b.click();
             }""")
-            page.wait_for_timeout(600)
+            settle(page, "() => !!window.__app.Ladder", 3000)
             closed = page.evaluate("""() => ({
               hidden: document.getElementById('lad-host').classList.contains('hidden'),
               open: window.__app.Ladder ? window.__app.Ladder.isOpen() : null,

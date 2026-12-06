@@ -28,7 +28,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 # Shard-safe: overridable, defaults from the roadmap's free ranges (see §1.3).
@@ -122,7 +122,7 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 200"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2000)
+            settle(page, "() => window.__app && window.__app.Shortcuts && window.__app.Shortcuts.actions().length > 0", 6000)
 
             # ---------------- the table exists and matches the editor --------
             print('  -- the registry and the editor agree --')
@@ -143,13 +143,13 @@ def main():
             print('  -- "?" opens the read-only sheet; the editor is explicit --')
             check('the editor starts closed', not page.evaluate(DIALOG_STATE_JS)['open'])
             page.keyboard.press('Shift+Slash')      # "?" on a US layout
-            page.wait_for_timeout(400)
+            settle(page, "() => !!document.getElementById('help-sheet')")
             helpsheet = page.evaluate("() => !!document.getElementById('help-sheet')")
             check('"?" opens the HELP SHEET, not the editor', helpsheet, helpsheet)
             # close it, then open the editor through its own API (what "Customise..." does)
             page.evaluate("() => { const h = document.getElementById('help-sheet'); if (h) h.remove(); }")
             page.evaluate("() => window.__app.Shortcuts.open()")
-            page.wait_for_timeout(300)
+            settle(page, "() => !!document.querySelector('.dialog-backdrop:not(.hidden)')")
             st = page.evaluate(DIALOG_STATE_JS)
             check('the editor can also be opened through the API', st['open'], st)
 
@@ -167,14 +167,13 @@ def main():
 
             page.evaluate("() => window.__app.Shortcuts._dialog.close()")
             page.evaluate("() => { window.__app.App.tool = null; }")
-            page.wait_for_timeout(200)
             page.keyboard.press('Alt+Shift+R')
-            page.wait_for_timeout(300)
+            settle(page, "() => window.__app.App.tool === 'rect'", 2500)
             old = page.evaluate(PANE_JS)['tool']
             check('the OLD chord no longer arms Rectangle', old != 'rect', old)
 
             page.keyboard.press('Control+Alt+R')
-            page.wait_for_timeout(300)
+            settle(page, "() => window.__app.App.tool === 'rect'", 2500)
             new = page.evaluate(PANE_JS)['tool']
             check('the NEW chord arms Rectangle', new == 'rect', new)
 
@@ -190,7 +189,7 @@ def main():
             # and Ctrl+S itself still opens Save Layout
             page.evaluate("() => window.__app.App.tool = null")
             page.keyboard.press('Control+s')
-            page.wait_for_timeout(600)
+            settle(page, "() => !!document.querySelector('.dialog-backdrop:not(.hidden)')")
             savedialog = page.evaluate("""() => !!document.getElementById('save-layout-dialog')""")
             check('Ctrl+S still opens Save Layout (the owner is unharmed)', savedialog)
             page.keyboard.press('Escape')
@@ -203,7 +202,7 @@ def main():
             # clearing it. Remove the init script first: the reload must see the
             # SAME storage a real restart would.
             page.evaluate("""() => window.__app.Shortcuts.assign('tool-rect', 'Ctrl+Alt+R')""")
-            page.wait_for_timeout(200)
+            settle(page, "() => (localStorage.getItem('mt5_keys') || '').includes('Ctrl+Alt+R')", 3000)
             check('the override is in localStorage before the reload',
                   'Ctrl+Alt+R' in (page.evaluate("() => localStorage.getItem('mt5_keys')") or ''),
                   page.evaluate("() => localStorage.getItem('mt5_keys')"))
@@ -212,7 +211,7 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            page.wait_for_timeout(2000)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 8000)
             after = page.evaluate("""() => window.__app.Shortcuts.get('tool-rect').keys""")
             check('the override is still Ctrl+Alt+R after a reload', after == 'Ctrl+Alt+R', after)
             check('it is flagged as modified',
@@ -226,7 +225,7 @@ def main():
             check('the default Alt+Shift+R is back', back == 'Alt+Shift+R', back)
             page.evaluate("() => { window.__app.App.tool = null; }")
             page.keyboard.press('Alt+Shift+R')
-            page.wait_for_timeout(300)
+            settle(page, "() => window.__app.App.tool === 'rect'", 2500)
             check('the default chord works again', page.evaluate(PANE_JS)['tool'] == 'rect')
 
             # ---------------- the ROUND103 guard -----------------------------
@@ -239,7 +238,7 @@ def main():
               i.focus();
             }""")
             page.keyboard.press('Alt+Shift+R')
-            page.wait_for_timeout(300)
+            page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
             check('Alt+Shift+R does nothing inside an input',
                   page.evaluate(PANE_JS)['tool'] != 'rect',
                   page.evaluate(PANE_JS)['tool'])
@@ -252,15 +251,15 @@ def main():
             # ---------------- reachable from the palette ---------------------
             print('  -- the editor is reachable from the command palette --')
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(300)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             page.evaluate("""() => {
               const inp = document.getElementById('cmd-input');
               inp.value = 'shortcuts';
               inp.dispatchEvent(new Event('input', { bubbles: true }));
             }""")
-            page.wait_for_timeout(200)
+            settle(page, "() => document.querySelectorAll('#cmd-list .cmd-row').length > 0", 3000)
             page.keyboard.press('Enter')
-            page.wait_for_timeout(500)
+            settle(page, "() => { const d = document.querySelector('.dialog-backdrop:not(.hidden)'); return !!d; }", 4000)
             check('the palette opens the shortcut editor',
                   page.evaluate(DIALOG_STATE_JS)['open'])
             page.evaluate("() => window.__app.Shortcuts._dialog.close()")

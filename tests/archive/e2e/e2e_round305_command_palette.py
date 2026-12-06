@@ -33,7 +33,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 # ROUND305: the palette suite is shard-safe, so both ports are overridable and
@@ -176,7 +176,7 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 100"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            settle(page, "() => window.__app && !!window.__app.Command", 6000)
 
             # ---------------- coverage: the palette sees the real app --------
             print('  -- coverage --')
@@ -212,7 +212,7 @@ def main():
             print('  -- Ctrl+K opens the palette --')
             check('the palette starts closed', not page.evaluate(CLOSED_JS)['open'])
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(250)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             st = page.evaluate(OPEN_JS)
             check('Ctrl+K opens the palette', st['open'], st)
             check('the search input is focused (typing works immediately)', st['focused'], st)
@@ -241,46 +241,47 @@ def main():
             page.evaluate(TYPE_JS, 'style')
             first = page.evaluate(ARROW_JS)['sel']
             page.keyboard.press('ArrowDown')
-            page.wait_for_timeout(80)
+            # the selection is a class on a row; wait for it to move, not 80ms
+            settle(page, "() => { const rows = [...document.querySelectorAll('#cmd-list .cmd-row')]; return rows.some((r) => r.classList.contains('sel') && r !== rows[0]) || rows.length < 2; }")
             second = page.evaluate(ARROW_JS)['sel']
             check('ArrowDown moves the selection', first != second, f'{first} -> {second}')
             page.keyboard.press('ArrowUp')
-            page.wait_for_timeout(80)
+            settle(page, "() => { const rows = [...document.querySelectorAll('#cmd-list .cmd-row')]; return !rows.length || rows[0].classList.contains('sel'); }")
             back = page.evaluate(ARROW_JS)['sel']
             check('ArrowUp moves it back', back == first, f'{second} -> {back}')
 
             # ---------------- Esc closes ---------------------------------------
             page.keyboard.press('Escape')
-            page.wait_for_timeout(200)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !p || p.classList.contains('hidden'); }")
             check('Escape closes the palette', not page.evaluate(CLOSED_JS)['open'])
 
             # ---------------- EFFECT: Enter really changes the app -------------
             print('  -- running the Renko command changes the chart --')
             before = page.evaluate("() => window.__app.App.activePane.style")
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(200)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             page.evaluate(TYPE_JS, 'renko')
             page.keyboard.press('Enter')
-            page.wait_for_timeout(900)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !p || p.classList.contains('hidden'); }", 4000)
             after = page.evaluate("() => window.__app.App.activePane.style")
             check('the palette closed on Enter', not page.evaluate(CLOSED_JS)['open'])
             check('pane.style really became renko', after == 'renko', f'{before} -> {after}')
 
             print('  -- running a timeframe command changes the chart --')
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(200)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             page.evaluate(TYPE_JS, 'M15')
             page.keyboard.press('Enter')
-            page.wait_for_timeout(1500)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !p || p.classList.contains('hidden'); }", 6000)
             tf = page.evaluate("() => window.__app.App.activePane.tf")
             check('pane.tf really became M15', tf == 'M15', tf)
 
             print('  -- panel command opens a tab --')
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(200)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             page.evaluate(TYPE_JS, 'Object Tree')
             page.keyboard.press('Enter')
-            page.wait_for_timeout(500)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !p || p.classList.contains('hidden'); }", 4000)
             check('the Object Tree tab is open',
                   page.evaluate("""() => {
                       const t = document.getElementById('tab-objects');
@@ -290,17 +291,19 @@ def main():
             print('  -- a symbol command switches the pane --')
             sym0 = page.evaluate("() => window.__app.App.activePane.symbol")
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(200)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             page.evaluate(TYPE_JS, 'XAUUSD')
             page.keyboard.press('Enter')
-            page.wait_for_timeout(1800)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !p || p.classList.contains('hidden'); }", 6000)
             sym1 = page.evaluate("() => window.__app.App.activePane.symbol")
             check('the pane really switched symbol', sym1 == 'XAUUSD', f'{sym0} -> {sym1}')
 
             # ---------------- recent-first --------------------------------------
             print('  -- recent-first ordering --')
             page.keyboard.press('Control+k')
-            page.wait_for_timeout(250)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
+            # the list is built from `recent` on open; wait for a row to exist
+            settle(page, "() => document.querySelectorAll('#cmd-list .cmd-row').length > 0")
             recent = page.evaluate("""() => {
                 const rows = [...document.querySelectorAll('#cmd-list .cmd-row')];
                 return rows.slice(0, 4).map((r) => r.dataset.id);
@@ -317,14 +320,16 @@ def main():
             check('it has a tooltip naming the shortcut',
                   'Ctrl+K' in (page.evaluate("() => document.getElementById('cmd-btn').title") or ''))
             page.click('#cmd-btn')
-            page.wait_for_timeout(250)
+            settle(page, "() => { const p = document.getElementById('cmd-pop'); return !!p && !p.classList.contains('hidden'); }")
             check('clicking it opens the palette', page.evaluate(OPEN_JS)['open'])
             page.keyboard.press('Escape')
 
             # ---------------- no console errors ----------------------------------
             errs = []
             page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-            page.wait_for_timeout(600)
+            # let pending console messages flush: one round trip through the
+            # frame loop, not a guessed 600ms
+            page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
             check('no console errors during the run', len(errs) == 0, errs[:3])
 
             browser.close()

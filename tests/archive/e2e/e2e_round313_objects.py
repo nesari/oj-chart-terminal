@@ -25,7 +25,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle, settle_boot
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9088')), int(os.environ.get('MT5_WS_PORT', '8938'))
@@ -116,9 +116,9 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 300"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2200)
+            settle_boot(page)
             page.evaluate("() => window.__app.RightPanel.showTab('objects')")
-            page.wait_for_timeout(500)
+            settle(page, "() => { const el = document.getElementById('tab-objects'); return !!el && !el.classList.contains('hidden'); }")
 
             # ---------------- the three drawings show up ----------------
             print('  -- three drawings appear in the tree --')

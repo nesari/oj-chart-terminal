@@ -27,7 +27,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 # Shard-safe: overridable, defaults from the roadmap's free ranges (see §1.3).
@@ -123,12 +123,12 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 200"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2200)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 8000)
 
             # ---------------- migration + the switcher --------------------
             print('  -- the migrated default list shows its name --')
             page.evaluate("() => window.__app.RightPanel.showTab('watchlist')")
-            page.wait_for_timeout(400)
+            settle(page, "() => !!window.__app.Watchlist.open", 3000)
             st = page.evaluate(STATE_JS)
             check('exactly one list exists after the upgrade', len(st['lists']) == 1, st['lists'])
             check('it is named "My symbols" (not a generic label)',
@@ -145,7 +145,7 @@ def main():
             check('the menu lists the current list with its count',
                   any(l.startswith('My symbols') for l in sw.get('labels', [])), sw.get('labels'))
             page.keyboard.press('Escape')
-            page.wait_for_timeout(200)
+            settle(page, "() => !document.querySelector('.dialog-backdrop:not(.hidden)')")
 
             # ---------------- create a second list -----------------------
             print('  -- a second named list, with its own symbols --')
@@ -185,7 +185,7 @@ def main():
               window.__app.Watchlist.render();
               window.__app.Watchlist.renderSwitcher();
             }""")
-            page.wait_for_timeout(300)
+            settle(page, "() => !!window.__app.Watchlists", 3000)
             st3 = page.evaluate(STATE_JS)
             check('the label is back to "My symbols"', st3['label'] == 'My symbols', st3['label'])
             check('App.watchlist follows the switch',
@@ -201,7 +201,7 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            page.wait_for_timeout(2200)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 8000)
             st4 = page.evaluate(STATE_JS)
             check('both lists are still there', len(st4['lists']) == 2, [l['name'] for l in st4['lists']])
             check('the active list is remembered', st4['label'] == 'My symbols', st4['label'])
@@ -223,7 +223,7 @@ def main():
             check('the active id points at the survivor, not the dead id',
                   deleted.get('activeId') != 'wl-crypto', deleted.get('activeId'))
             page.evaluate("() => { window.__app.Watchlist.render(); window.__app.Watchlist.renderSwitcher(); }")
-            page.wait_for_timeout(250)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0")
             st5 = page.evaluate(STATE_JS)
             check('the label shows the survivor', st5['label'] == 'My symbols', st5['label'])
             check('the panel is not empty after the delete',

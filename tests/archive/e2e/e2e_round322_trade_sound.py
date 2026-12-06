@@ -25,7 +25,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle, settle_boot
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9098')), int(os.environ.get('MT5_WS_PORT', '8947'))
@@ -88,7 +88,7 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            page.wait_for_timeout(3000)
+            settle_boot(page)
 
             # ---------------- the four sounds are distinct, through the app ----------------
             print('  -- the app plays four DIFFERENT trade sounds --')

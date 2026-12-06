@@ -25,7 +25,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle, settle_boot, settle_quote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9099')), int(os.environ.get('MT5_WS_PORT', '8948'))
@@ -88,7 +88,8 @@ def main():
             page.click('#card-demo')
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=25000)
-            page.wait_for_timeout(3000)
+            settle_boot(page)
+            settle_quote(page)
 
             # ---------------- a real closed demo trade ----------------
             print('  -- a real closed demo trade produces ONE csv row --')
@@ -98,13 +99,27 @@ def main():
               if (R.mode !== 'demo') R.set('demo');
               const sym = A.App.activePane.symbol;
               const r = await R.sendOrder({ symbol: sym, orderType: 0, volume: 0.20 });
-              await new Promise((rr) => setTimeout(rr, 400));
-              const ps = R.positions() || [];
+              /* ROUND354: poll for the position instead of sleeping 400ms — on a
+                 loaded runner the fill lands after the sleep and the ticket is
+                 missing, which is what made this suite fail in the full gate. */
+              const deadline = Date.now() + 8000;
+              let ps = [];
+              while (Date.now() < deadline) {
+                ps = R.positions() || [];
+                if (ps.some((x) => x.ticket === (r && r.ticket))) break;
+                await new Promise((rr) => setTimeout(rr, 50));
+              }
               const p = ps.find((x) => x.ticket === (r && r.ticket)) || ps[ps.length - 1];
               if (!p) return { error: 'no position', r };
               await R.close(p.ticket, 0);
-              await new Promise((rr) => setTimeout(rr, 1200));
-              const deals = (R.deals ? R.deals() : (A.ReplayTrade.deals() || []));
+              /* and poll for BOTH deal legs, not for 1.2s */
+              let deals = [];
+              const ddl = Date.now() + 10000;
+              while (Date.now() < ddl) {
+                deals = (R.deals ? R.deals() : (A.ReplayTrade.deals() || []));
+                if (deals.length >= 2) break;
+                await new Promise((rr) => setTimeout(rr, 50));
+              }
               const pairs = A.HistoryCsv.pairs(deals);
               return { sym, ticket: p.ticket, deals: deals.length, pairs: pairs.length,
                        row: pairs[0] ? { side: pairs[0].side, volume: pairs[0].volume,

@@ -109,11 +109,37 @@ const Ladder = {
   },
 
   /**
+   * Seed the mid from the chart when no tick has arrived yet.
+   *
+   * ROUND354: opening the ladder used to show "Waiting for ticks…" until the
+   * NEXT tick of that symbol — seconds on a quiet symbol, and a whole test run on
+   * a loaded machine. The pane already knows the last traded price (the chart is
+   * drawing it), so an empty ladder is a panel that pretends not to know
+   * something the window next to it is showing. The first real tick overwrites
+   * the seed, exactly like `Tabs.q` does for the quote strip.
+   *
+   * Returns true when it found a usable price.
+   */
+  seedFromPane(pane) {
+    if (this._mid != null) return true;
+    const p = pane || this._pane;
+    const bars = p && Array.isArray(p.bars) ? p.bars : null;
+    if (!bars || !bars.length) return false;
+    const last = bars[bars.length - 1];
+    const px = last && Number(last.close);
+    if (!Number.isFinite(px) || px <= 0) return false;
+    const d = p.digits != null ? p.digits : 5;
+    this._mid = roundToTick(px, d);
+    return true;
+  },
+
+  /**
    * The rows to draw: `[{ price, weight, side }]`, heaviest at the edges is NOT
    * the goal — a ladder is ordered by PRICE, always, because that is how a trader
    * reads it.
    */
   rows() {
+    if (this._mid == null) this.seedFromPane();
     const mid = this._mid;
     if (mid == null) return [];
     const pane = this._pane;

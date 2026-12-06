@@ -28,7 +28,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle, settle_boot, settle_quote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9095')), int(os.environ.get('MT5_WS_PORT', '8944'))
@@ -95,9 +95,10 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 200"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            settle_boot(page)
+            settle_quote(page)
             page.evaluate("() => window.__app.RightPanel.showTab('trade')")
-            page.wait_for_timeout(700)
+            settle(page, "() => { const el = document.getElementById('tab-trade'); return !!el && !el.classList.contains('hidden'); }")
 
             # ---------------- the block exists, everything OFF ----------------
             print('  -- the settings block exists and is off by default --')

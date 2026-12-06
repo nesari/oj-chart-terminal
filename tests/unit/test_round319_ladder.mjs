@@ -219,5 +219,47 @@ const reset = () => { L.Ladder._levels = new Map(); L.Ladder._mid = null; L.Ladd
     'the side is decided by whether the level is above the mid');
 }
 
+/* ---------- G. it does not wait for a tick to show anything ----------
+ * ROUND354: the panel opened on "Waiting for ticks…" until the NEXT tick of the
+ * symbol arrived. The chart beside it already knows the last price, so that is a
+ * panel pretending not to know something it knows. Under load the next tick can
+ * take seconds, which is exactly what made the E2E flaky. */
+{
+  reset();
+  const pane = { digits: 5, symbol: 'EURUSD', bars: [{ open: 1.0843, close: 1.08431 }] };
+  L.Ladder._pane = pane;
+  ok(L.Ladder._mid == null, 'the ladder starts with no mid');
+  const seeded = L.Ladder.seedFromPane(pane);
+  ok(seeded === true, 'seedFromPane finds the last bar close');
+  ok(L.Ladder._mid === 1.08431, 'and uses it as the mid', L.Ladder._mid);
+  ok(L.Ladder.rows().length === L.LEVELS_EACH_SIDE * 2 + 1,
+    'so the rows exist before any tick arrives', L.Ladder.rows().length);
+
+  /* rows() seeds on its own — build() calls it, so an open ladder is never empty */
+  reset();
+  L.Ladder._pane = { digits: 2, symbol: 'XAUUSD', bars: [{ close: 2350.55 }] };
+  ok(L.Ladder.rows().length > 0, 'rows() seeds itself from the pane when needed');
+  ok(L.Ladder._mid === 2350.55, 'on the symbol grid', L.Ladder._mid);
+
+  /* no usable price -> still empty, and it does not invent one */
+  reset();
+  L.Ladder._pane = { digits: 5, symbol: 'EURUSD', bars: [] };
+  ok(L.Ladder.seedFromPane(L.Ladder._pane) === false, 'an empty pane seeds nothing');
+  ok(L.Ladder._mid == null, 'and the mid stays null (no invented price)');
+  ok(L.Ladder.rows().length === 0, 'so the panel still says it is waiting');
+
+  reset();
+  L.Ladder._pane = { digits: 5, symbol: 'EURUSD', bars: [{ close: 0 }] };
+  ok(L.Ladder.seedFromPane(L.Ladder._pane) === false, 'a zero close is refused too');
+  ok(L.Ladder._mid == null, 'and nothing is seeded from it');
+
+  /* a real tick still wins over the seed */
+  reset();
+  L.Ladder._pane = { digits: 5, symbol: 'EURUSD', bars: [{ close: 1.08431 }] };
+  L.Ladder.rows();
+  L.Ladder.onTick(1.09012, 5);
+  ok(L.Ladder._mid === 1.09012, 'the first live tick replaces the seed', L.Ladder._mid);
+}
+
 console.log(`\nROUND319 ladder: ${pass} passed, ${fail} failed.`);
 process.exit(fail ? 1 : 0);

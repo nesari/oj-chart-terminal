@@ -27,7 +27,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9086')), int(os.environ.get('MT5_WS_PORT', '8936'))
@@ -97,7 +97,7 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 200"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2200)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 2200)
             # `showTab` TOGGLES: calling it on an already-open tab CLOSES the
             # panel. Force it open deterministically instead of depending on the
             # saved tab, or the row tests below run against a closed panel and the
@@ -108,9 +108,9 @@ def main():
               const btn = document.querySelector('#right-tabs .rt-btn[data-tab="watchlist"]');
               if (btn && !btn.classList.contains('active')) window.__app.RightPanel.showTab('watchlist');
             }""")
-            page.wait_for_timeout(600)
+            settle(page, "() => !!window.__app.Watchlist.open")
             check('the watchlist panel is open', page.evaluate("() => window.__app.Watchlist.open") is True)
-            page.wait_for_timeout(200)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length >= 3")
 
             rows = page.evaluate(ROWS_JS)
             check('the panel rendered rows', len(rows) >= 3, rows)
@@ -128,7 +128,7 @@ def main():
             }""", sym)
             check('every row has an alert bell', not bell.get('error'), bell)
             check('its tooltip names the symbol', sym in (bell.get('title') or ''), bell.get('title'))
-            page.wait_for_timeout(400)
+            settle(page, "() => !!document.querySelector('.dialog-backdrop:not(.hidden)')")
             preset = page.evaluate("""() => {
               const dlg = document.querySelector('.dialog-backdrop:not(.hidden)');
               if (!dlg) return { error: 'no dialog' };
@@ -138,7 +138,7 @@ def main():
             check('the bell opens the alert dialog', not preset.get('error'), preset)
             check('the dialog is preset to that symbol', preset.get('anyText'), preset.get('text'))
             page.keyboard.press('Escape')
-            page.wait_for_timeout(300)
+            settle(page, "() => !document.querySelector('.dialog-backdrop:not(.hidden)')")
 
             # an armed alert must light the bell up
             armed = page.evaluate("""(sym) => {
@@ -164,7 +164,7 @@ def main():
               W.view.table = true; W.view.alerts = true;
               W.render();
             }""")
-            page.wait_for_timeout(300)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 300)
             col = page.evaluate("""(sym) => {
               const head = document.querySelector('#wl-list .wl-thead');
               const row = document.querySelector(`#wl-list .wl-row[data-sym="${sym}"]`);
@@ -180,7 +180,7 @@ def main():
             check('a watched row shows a bell in that column', col.get('armedCell'), col)
             check('an unwatched row shows a dash, not a false bell', col.get('unarmedIsDash') in (True, None), col)
             page.evaluate("""() => { const W = window.__app.Watchlist; W.view.table = false; W.view.alerts = false; W.render(); }""")
-            page.wait_for_timeout(250)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 250)
 
             # ---------------- P1-04: drag to reorder ----------------
             print('  -- drag to reorder (Manual sort only) --')
@@ -221,7 +221,7 @@ def main():
               W.sort = 'manual'; W._filter = ''; W.render();
               W._selSym = null;
             }""")
-            page.wait_for_timeout(300)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 300)
             # A previous Escape (closing a dialog) may also have closed the rail
             # panel; the keyboard handler is scoped to `Watchlist.open`, so a
             # closed panel makes every check below fail for the wrong reason.
@@ -231,7 +231,7 @@ def main():
               const btn = document.querySelector('#right-tabs .rt-btn[data-tab="watchlist"]');
               if (btn && !btn.classList.contains('active')) window.__app.RightPanel.showTab('watchlist');
             }""")
-            page.wait_for_timeout(400)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 400)
             check('the watchlist is still open before the keyboard checks',
                   page.evaluate("() => window.__app.Watchlist.open") is True)
             # Read the target AFTER the panel is back in a known state: the drag
@@ -245,12 +245,12 @@ def main():
               const row = document.querySelector(`#wl-list .wl-row[data-sym="${sym}"]`);
               if (row) row.click();
             }""", target)
-            page.wait_for_timeout(200)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 200)
             check('clicking a row selects it for Delete',
                   page.evaluate("() => window.__app.Watchlist._selSym") == target,
                   f"wanted {target}, got {page.evaluate('() => window.__app.Watchlist._selSym')}")
             page.keyboard.press('Delete')
-            page.wait_for_timeout(700)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 700)
             after_del = page.evaluate("() => window.__app.App.watchlist.slice()")
             check('Delete removed that symbol', target not in after_del, f'wanted {target}, got {after_del}')
 
@@ -267,7 +267,7 @@ def main():
             }""")
             count_before = len(page.evaluate("() => window.__app.App.watchlist.slice()"))
             page.keyboard.press('Delete')
-            page.wait_for_timeout(400)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 400)
             count_after = len(page.evaluate("() => window.__app.App.watchlist.slice()"))
             check('Delete does nothing while typing (BUG-103 rule)',
                   count_before == count_after, f'{count_before} -> {count_after}')
@@ -282,7 +282,7 @@ def main():
                 bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10,
               }));
             }""", page.evaluate(ROWS_JS)[0])
-            page.wait_for_timeout(400)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 400)
             menu = page.evaluate("""() => {
               const items = [...document.querySelectorAll('body > .popup .pu-item')];
               return items.map((b) => (b.querySelector('span:nth-child(2)') || {}).textContent || '');
@@ -303,13 +303,13 @@ def main():
               window.__app.Watchlist._filter = '';
               window.__app.Watchlist.render();
             }""")
-            page.wait_for_timeout(300)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 300)
             page.keyboard.type('XAU')
-            page.wait_for_timeout(450)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 450)
             filtered = page.evaluate(ROWS_JS)
             check('typing narrows the rows', all('XAU' in s for s in filtered) and len(filtered) >= 1, filtered)
             page.keyboard.press('Escape')
-            page.wait_for_timeout(300)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0", 300)
             cleared = page.evaluate(ROWS_JS)
             check('Escape clears the filter', len(cleared) > len(filtered), f'{filtered} -> {cleared}')
 

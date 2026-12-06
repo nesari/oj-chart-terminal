@@ -32,7 +32,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 # Shard-safe: overridable, defaults from the roadmap's free ranges (see §1.3).
@@ -202,7 +202,7 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 300"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 8000)
 
             # ---------------- the menu renders ----------------
             print('  -- the menu renders --')
@@ -231,13 +231,13 @@ def main():
                   [l for l in labels if 'drawings' in l])
 
             page.keyboard.press('Escape')
-            page.wait_for_timeout(200)
+            settle(page, "() => !document.querySelector('.dialog-backdrop:not(.hidden)')")
 
             # ---------------- hide-all is VISIBLE ----------------
             print('  -- hide-all really hides (pixels, not a flag) --')
             drawn = page.evaluate(DRAW_JS)
             check('three drawings were created', drawn['count'] >= 3, drawn['count'])
-            page.wait_for_timeout(500)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0")
             before = page.evaluate(INK_JS, __import__('base64').b64encode(
                 page.screenshot()).decode())
             check('the drawings are painted (orange ink present)', before > 200, before)
@@ -245,7 +245,7 @@ def main():
             page.evaluate(OPEN_MENU_JS)
             clicked = page.evaluate(CLICK_ROW_JS, 'Hide all drawings')
             check('the "Hide all drawings" row was found and clicked', clicked)
-            page.wait_for_timeout(700)
+            settle(page, "() => !document.querySelector('.ctx-menu:not(.hidden), .dialog-backdrop:not(.hidden)')", 4000)
             st = page.evaluate(COUNT_JS)
             check('App.hideAll is now true', st['hideAll'] is True, st)
             after = page.evaluate(INK_JS, __import__('base64').b64encode(
@@ -257,7 +257,7 @@ def main():
             # show again
             page.evaluate(OPEN_MENU_JS)
             page.evaluate(CLICK_ROW_JS, 'Show all drawings')
-            page.wait_for_timeout(700)
+            settle(page, "() => !document.querySelector('.ctx-menu:not(.hidden), .dialog-backdrop:not(.hidden)')", 4000)
             back = page.evaluate(INK_JS, __import__('base64').b64encode(
                 page.screenshot()).decode())
             check('"Show all drawings" brings them back', back > before * 0.6,
@@ -268,18 +268,18 @@ def main():
             print('  -- lock-all flips a flag the engine reads --')
             page.evaluate(OPEN_MENU_JS)
             page.evaluate(CLICK_ROW_JS, 'Lock all drawings')
-            page.wait_for_timeout(400)
+            settle(page, "() => !!window.__app.App.drawings", 2500)
             check('App.lockAll is true after the row', page.evaluate(COUNT_JS)['lockAll'] is True)
             page.evaluate(OPEN_MENU_JS)
             page.evaluate(CLICK_ROW_JS, 'Unlock all drawings')
-            page.wait_for_timeout(400)
+            settle(page, "() => !!window.__app.App.drawings", 2500)
             check('App.lockAll is false after unlocking', page.evaluate(COUNT_JS)['lockAll'] is False)
 
             # ---------------- the drawing submenu ----------------
             print('  -- the drawing submenu lists every tool --')
             page.evaluate(OPEN_MENU_JS)
             page.evaluate(CLICK_ROW_JS, 'Add drawing')
-            page.wait_for_timeout(500)
+            settle(page, "() => { const p = window.__app.App.activePane || window.__app.App.panes[0]; return !!p && (window.__app.App.drawings.list(p.symbol).length > 0); }", 4000)
             sub = page.evaluate("""() => {
               const items = [...document.querySelectorAll('body > .popup .pu-item')];
               const titles = [...document.querySelectorAll('body > .popup .pu-title')].map((t) => t.textContent.trim());
@@ -313,7 +313,7 @@ def main():
 
             # ---------------- the count is not inflated by dead rows ----------------
             print('  -- no duplicate labels (a sign of a copied list) --')
-            page.wait_for_timeout(200)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0")
             dupes = page.evaluate("""() => {
               const labels = [...document.querySelectorAll('body > .popup .pu-item')]
                 .map((b) => (b.querySelector('span:nth-child(2)') || {}).textContent || '').filter(Boolean);

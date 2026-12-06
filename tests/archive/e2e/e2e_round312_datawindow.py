@@ -29,7 +29,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_teardown import kill_proc
+from e2e_teardown import kill_proc, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 PORT_HTTP, PORT_WS = int(os.environ.get('MT5_HTTP_PORT', '9087')), int(os.environ.get('MT5_WS_PORT', '8937'))
@@ -130,7 +130,7 @@ def main():
                 if page.evaluate("window.__app && window.__app.App.panes[0] && window.__app.App.panes[0].bars.length > 300"):
                     break
                 time.sleep(0.2)
-            page.wait_for_timeout(2500)
+            settle(page, "() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 300", 8000)
 
             # ---------------- the price block must survive ----------------
             print('  -- the price block is still there --')
@@ -147,7 +147,7 @@ def main():
             check('RSI was added', rsi.get('scripts', 0) >= 1, rsi)
             sma = page.evaluate(ADD_JS, 'sma')
             check('SMA was added', sma.get('scripts', 0) >= 2, sma)
-            page.wait_for_timeout(1200)
+            settle(page, "() => document.querySelectorAll('#dw-rows .dw-row.dw-plot').length > 0", 6000)
 
             # force a data-window refresh on the settled bar
             page.evaluate("""() => {
@@ -156,7 +156,7 @@ def main():
               const b = pane.bars[pane.bars.length - 1];
               A.DataWindow.update(pane, b);
             }""")
-            page.wait_for_timeout(400)
+            settle(page, "() => !!document.querySelector('#dw-rows .dw-row')", 3000)
 
             # ---------------- two groups with real values ----------------
             print('  -- two groups, real values, a swatch each --')
@@ -242,7 +242,7 @@ def main():
               const b = pane.bars[pane.bars.length - 1];
               A.DataWindow.update(pane, b);
             }""")
-            page.wait_for_timeout(800)
+            settle(page, "() => document.querySelectorAll('#dw-rows .dw-row.dw-plot').length > 0", 5000)
             st3 = page.evaluate(ROWS_JS)
             check('no orphan indicator groups remain', not st3.get('groups'), st3.get('groups'))
             check('the price block is still rendered',
@@ -261,7 +261,7 @@ def main():
               const pane = window.__app.App.activePane;
               window.__app.DataWindow.update(pane, pane.bars[pane.bars.length - 1]);
             }""")
-            page.wait_for_timeout(500)
+            settle(page, "() => document.querySelectorAll('#wl-list .wl-row').length > 0")
             check('the data window panel is open for the copy test',
                   page.evaluate("() => !document.getElementById('tab-datawindow').classList.contains('hidden')"))
             page.evaluate("""() => {
@@ -275,11 +275,11 @@ def main():
               } catch (e) {}
               A.DataWindow.init();
             }""")
-            page.wait_for_timeout(200)
+            settle(page, "() => !!document.querySelector('#dw-rows .dw-row')", 3000)
             check('the copy buttons exist',
                   page.evaluate("() => !!document.getElementById('dw-copy') && !!document.getElementById('dw-copy-row')"))
             page.click('#dw-copy')
-            page.wait_for_timeout(400)
+            settle(page, "() => !!document.querySelector('#dw-rows .dw-row')", 3000)
             copied = page.evaluate("() => window.__copied.slice(-1)[0] || ''")
             check('copying the table produced text', len(copied) > 20, copied[:60])
             check('it is TSV (label<TAB>value lines)',
@@ -293,9 +293,9 @@ def main():
               A.DataWindow.update(pane, pane.bars[pane.bars.length - 1]);
               window.__copied = [];
             }""")
-            page.wait_for_timeout(200)
+            settle(page, "() => !!document.querySelector('#dw-rows .dw-row')", 3000)
             page.click('#dw-copy-row')
-            page.wait_for_timeout(300)
+            settle(page, "() => !!document.querySelector('#dw-rows .dw-row')", 3000)
             refused = page.evaluate("() => window.__copied.length")
             check('copying a row while not hovering copies nothing (it says why)', refused == 0, refused)
 
