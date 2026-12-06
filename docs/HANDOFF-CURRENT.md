@@ -20,6 +20,7 @@ npm run verify      # دروازهٔ کامل: 223/223 unit + mt5 + smoke
 npm run check:e2e          # ۲۴ سوئیت Playwright زنده
 npm run check:e2e:panels   # سوئیت‌های نقشهٔ راه (جدا، تا بودجهٔ ۲۰ دقیقه‌ای نشکند)
 npm run check:e2e:ports    # تداخل پورت E2E (پیش‌نیاز شاردبندی)
+npm run check:e2e:load     # همان سوئیت‌ها زیر ۶ هستهٔ اشغال (تشخیصی، نه CI)
 npm run release -- --version X.Y.Z   # نسخه + changelog + تگ، همه با هم
 ```
 
