@@ -282,6 +282,24 @@ console.log('[8b] the counts the docs state are the counts the manifest has');
   }
 }
 
+console.log('[8c] an unassigned macOS runner does not block the release');
+{
+  /* ROUND355: v1.9.282 built the Windows and Linux installers, then published
+     NOTHING because the macOS job reported `cancelled` (runner never assigned)
+     and the release condition only accepted success/failure. A release that
+     silently does not happen is worse than a red build: nobody looks. */
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'package.yml'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  const cond = /if: \|\n([\s\S]*?)\n    steps:/.exec(wf);
+  ok(!!cond, 'the release job has an explicit condition');
+  const c = cond ? cond[1] : '';
+  ok(/'success'/.test(c), 'it releases on success');
+  ok(/'failure'/.test(c), 'and on a genuine build failure (the other platforms still shipped)');
+  ok(/'cancelled'/.test(c),
+    'and on a cancelled platform (a runner that was never assigned)');
+  ok(/always\(\)/.test(c), 'and it is not skipped by upstream failure');
+}
+
 console.log('[9] every STALE suite can still be identified and revived deliberately');
 {
   /* A stale suite must be a real file with a real entry point: it is a

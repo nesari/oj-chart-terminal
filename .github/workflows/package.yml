@@ -125,9 +125,17 @@ jobs:
     # three runs in a row, with the code green on CI. The release is cut whenever at
     # least one platform produced output; a platform that genuinely fails to BUILD
     # still surfaces as a red job, and `check-release` verifies the published set.
+    #
+    # ROUND355: that fix did not cover the actual outcome. A runner that is never
+    # assigned reports `cancelled`, not `failure`, so the condition was false and
+    # the release was skipped — v1.9.282 shipped its Windows and Linux installers
+    # and then published nothing. `cancelled` is the infrastructure signature here
+    # (the matrix sets fail-fast: false, so a cancelled sibling always means the
+    # runner, not the build); a real build error is `failure` and is still red.
     if: |
       always() && startsWith(github.ref, 'refs/tags/v') &&
-      (needs.package.result == 'success' || needs.package.result == 'failure')
+      (needs.package.result == 'success' || needs.package.result == 'failure'
+       || needs.package.result == 'cancelled')
     steps:
       # ROUND293: this job needs the repository for TWO reasons — the release
       # notes, and the verify step below which runs a script from the tree. It
