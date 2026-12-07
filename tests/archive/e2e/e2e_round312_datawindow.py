@@ -179,6 +179,56 @@ def main():
                   any('SMA' in g and 'pane' not in g for g in st2.get('groups', [])),
                   st2.get('groups'))
 
+            # ---------------- P2-02: column selection ----------------
+            print('  -- choose columns: hide the indicator plots, keep Price --')
+            cols = page.evaluate("""() => {
+              const A = window.__app;
+              const DW = A.DataWindow;
+              const box = document.getElementById('dw-rows');
+              const visible = () => [...box.querySelectorAll('.dw-row')]
+                .filter((r) => !r.classList.contains('dw-col-hidden')).length;
+              const hiddenPlots = () => [...box.querySelectorAll('.dw-row.dw-plot')]
+                .filter((r) => r.classList.contains('dw-col-hidden')).length;
+              const before = { visible: visible(), plots: box.querySelectorAll('.dw-row.dw-plot').length };
+              DW.setHiddenColumns(['Indicators']);
+              const after = { visible: visible(), hiddenPlots: hiddenPlots() };
+              /* a GENUINE re-render is the failure mode: the panel rebuilds its
+                 rows whenever the bar/symbol signature changes, and a choice that
+                 only survives a number refresh is not surviving anything. Force
+                 the rebuild branch instead of hoping a tick lands on it. */
+              const pane = A.App.activePane;
+              box._sym = null;      /* the renderer's "the list must be rebuilt" flag */
+              box._sig = null;
+              DW.update(pane, pane.bars[pane.bars.length - 1]);
+              const afterRender = { visible: visible(), hiddenPlots: hiddenPlots() };
+              /* copy must not include what the user cannot see */
+              const text = DW.copyAsText(false);
+              const copiedPlotRows = text.split('\\n').filter((l) => /RSI|SMA/i.test(l)).length;
+              const stored = JSON.parse(localStorage.getItem('mt5_dw_columns') || '[]');
+              return { before, after, afterRender, copiedPlotRows, stored,
+                       priceStillShown: text.includes('Close') };
+            }""")
+            check('the column choice hid the indicator rows',
+                  cols['after']['hiddenPlots'] > 0, cols)
+            check('and it survived a re-render (the tick path re-applies it)',
+                  cols['afterRender']['hiddenPlots'] == cols['after']['hiddenPlots'], cols)
+            check('the price block is still shown', cols.get('priceStillShown') is True, cols)
+            check('copy skips the hidden rows', cols.get('copiedPlotRows') == 0, cols)
+            check('the choice was persisted', 'Indicators' in (cols.get('stored') or []), cols)
+
+            # price can never be hidden, even if the store says so
+            pr = page.evaluate("""() => {
+              const DW = window.__app.DataWindow;
+              DW.setHiddenColumns(['Price']);
+              const box = document.getElementById('dw-rows');
+              const rows = [...box.querySelectorAll('.dw-row')]
+                .filter((r) => !r.classList.contains('dw-head'));
+              const visible = rows.filter((r) => !r.classList.contains('dw-col-hidden')).length;
+              DW.setHiddenColumns([]);   /* leave the panel as we found it */
+              return { visible, total: rows.length };
+            }""")
+            check('Price cannot be hidden (the panel has a purpose)', pr.get('visible', 0) > 0, pr)
+
             # ---------------- the crosshair changes the values ----------------
             print('  -- hovering another bar changes the values --')
             # The old form compared the live "last bar" render against a bar 40

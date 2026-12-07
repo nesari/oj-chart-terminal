@@ -52,6 +52,7 @@
  * Usage:
  *   node scripts/checks/e2e-gate.mjs              # curated set
  *   node scripts/checks/e2e-gate.mjs --all        # every archived suite
+ *   node scripts/checks/e2e-gate.mjs --historical # the 101 suites no gate runs
  *   node scripts/checks/e2e-gate.mjs round252     # name substring filter
  *   node scripts/checks/e2e-gate.mjs --shard 1/2  # deterministic half
  *   node scripts/checks/e2e-gate.mjs --shard 2/2 --list   # show the split
@@ -130,17 +131,10 @@ const PANEL_SUITES = [
   'e2e_round305_command_palette.py',   /* P0-01 */
   'e2e_round307_shortcuts.py',         /* P0-03 */
   'e2e_round306_chart_menu.py',        /* P0-02 */
-  'e2e_round306_watchlist.py',         /* P1 */
-  'e2e_round307_datawindow_objects.py',/* P2 */
-  'e2e_round308_alerts.py',            /* P3 */
   'e2e_round308_ind_templates.py',     /* P0-04 */
   'e2e_round309_consistency.py',       /* P0-05 */
-  'e2e_round309_trading.py',           /* P4 */
   'e2e_round310_watchlists.py',        /* P1 */
   'e2e_round311_watchlist_rows.py',    /* P1-02/03/04 */
-  'e2e_round310_tester.py',            /* P5 */
-  'e2e_round311_pine_editor.py',       /* P6 */
-  'e2e_round312_ts_news.py',           /* P7 */
   'e2e_round312_datawindow.py',        /* P2-01 */
   'e2e_round313_objects.py',           /* P2-03 */
   'e2e_round313_chart_core.py',        /* P8 */
@@ -178,6 +172,218 @@ const PANEL_SUITES = [
   'e2e_round316_sweep.py',             /* P13-03 */
   'e2e_round316_delivery.py',          /* P3-04 */
 ];
+
+/* ROUND355: suites that exist and CAN run, but are gated by nothing.
+ *
+ * 101 real behaviour suites were sitting in tests/archive/e2e with no
+ * runner: written, working, and never executed — the same "runnable but
+ * never run" trap ROUND297 closed for the audit harnesses, at ten times
+ * the scale. They are not in CI because each boots a provider + Chromium
+ * (~8s standalone, more in sequence) and the Windows job is already at
+ * 18 of its 20 minutes.
+ *
+ * This list makes them VISIBLE and RUNNABLE (`--historical`) instead of
+ * invisible. `tests/unit/test_round355_e2e_manifest.mjs` asserts that
+ * every .py in the directory belongs to exactly one list, so no suite can
+ * fall through the gap again.
+ */
+/* ROUND355: suites that are GREEN and that no gate runs.
+ *
+ * 79 working behaviour suites were sitting in tests/archive/e2e with no
+ * runner — the "runnable but never run" trap ROUND297 closed for the audit
+ * harnesses, at twenty times the scale. Each one was verified by
+ * `scripts/checks/historical-survey.py` on 2026-12-07 (79 pass / 21 broken).
+ *
+ * They are not in CI: each boots a provider + Chromium (~8s standalone, more
+ * in sequence) and the Windows job already uses 18 of its 20 minutes.
+ * `npm run check:e2e:historical` runs them on a quiet machine, and
+ * `test_round355_e2e_manifest.mjs` keeps every .py in the directory classified.
+ */
+/* ROUND355: suites that are GREEN and that no gate runs.
+ *
+ * 79 working behaviour suites were sitting in tests/archive/e2e with no
+ * runner — the "runnable but never run" trap ROUND297 closed for the audit
+ * harnesses, at twenty times the scale. Each one was verified by
+ * `scripts/checks/historical-survey.py` on 2026-12-07: of the 99 it ran,
+ * 79 passed and 20 did not (plus one dead helper user, now in UNDEAD).
+ *
+ * They are not in CI: each boots a provider + Chromium (~8s standalone, more
+ * in sequence) and the Windows job already uses 18 of its 20 minutes.
+ * `npm run check:e2e:historical` runs them on a quiet machine, and
+ * `test_round355_e2e_manifest.mjs` keeps every .py in the directory classified.
+ */
+const HISTORICAL = [
+  'e2e_pine75.py',
+  'e2e_pine76.py',
+  'e2e_pine77.py',
+  'e2e_pine78.py',
+  'e2e_pine79.py',
+  'e2e_pine80.py',
+  'e2e_round114.py',
+  'e2e_round115.py',
+  'e2e_round116.py',
+  'e2e_round117.py',
+  'e2e_round119.py',
+  'e2e_round125_frameless.py',
+  'e2e_round126_perf_security.py',
+  'e2e_round129_notify.py',
+  'e2e_round133_pine_v6.py',
+  'e2e_round133b_tv_templates.py',
+  'e2e_round134_render_parity.py',
+  'e2e_round141_multi_pine.py',
+  'e2e_round143_pine_style.py',
+  'e2e_round146_lower_mtf.py',
+  'e2e_round157_corpus.py',
+  'e2e_round161_enum_dialog.py',
+  'e2e_round165_levels.py',
+  'e2e_round166_style.py',
+  'e2e_round167_plotstyle.py',
+  'e2e_round168_xsym.py',
+  'e2e_round169_xhtf.py',
+  'e2e_round170_xdyn.py',
+  'e2e_round173_tester.py',
+  'e2e_round175_tester.py',
+  'e2e_round176_perf.py',
+  'e2e_round177_groups.py',
+  'e2e_round178_style.py',
+  'e2e_round180_chart.py',
+  'e2e_round182_zoom.py',
+  'e2e_round183_analysis.py',
+  'e2e_round184_marks.py',
+  'e2e_round192_magnifier.py',
+  'e2e_round194_summary.py',
+  'e2e_round195_library.py',
+  'e2e_round200_box_extend.py',
+  'e2e_round202_heikinashi.py',
+  'e2e_round204_timefn.py',
+  'e2e_round206_gaps.py',
+  'e2e_round207_synth.py',
+  'e2e_round208_named.py',
+  'e2e_round209_methods.py',
+  'e2e_round210_xsym_ticker.py',
+  'e2e_round211_session_flags.py',
+  'e2e_round212_closefill.py',
+  'e2e_round213_margin.py',
+  'e2e_round215_point_fields.py',
+  'e2e_round217_overlay.py',
+  'e2e_round218_killzones.py',
+  'e2e_round219_table_trim.py',
+  'e2e_round220_textarea.py',
+  'e2e_round221_pine_errors.py',
+  'e2e_round222_forwardcompat.py',
+  'e2e_round222a_v4.py',
+  'e2e_round223_force_overlay.py',
+  'e2e_round224_v6.py',
+  'e2e_round225_strategy.py',
+  'e2e_round227_leftovers.py',
+  'e2e_round229_account.py',
+  'e2e_round230_feed.py',
+  'e2e_round232_exit.py',
+  'e2e_round235_exitdir.py',
+  'e2e_round236_dynamicflag.py',
+  'e2e_round237_range.py',
+  'e2e_round238_udtfield.py',
+  'e2e_round239_addgrowth.py',
+  'e2e_round241_stratlist.py',
+  'e2e_round245_fibs.py',
+  'e2e_round247_forks.py',
+  'e2e_round248_emoji.py',
+  'e2e_round249_polish.py',
+  'e2e_round253_icons.py',
+  'e2e_round255_style3.py',
+  'e2e_round256_style4.py',
+];
+
+/* The survey that split HISTORICAL from STALE (scripts/checks/historical-survey.py,
+ * 2026-12-07). Kept as data, not prose, so the manifest gate can compare the
+ * recorded result with the lists instead of trusting a comment in a document. */
+const HISTORICAL_SURVEY = {
+  date: '2026-12-07',
+  ran: 100,
+  green: 79,
+  broken: 21,
+  /* one of the 21 was a dead helper user, moved to UNDEAD rather than parked */
+  stale: 20,
+};
+
+/* Suites that no longer pass. The survey that measured the list found these
+ * 21 failing — some against a feature that has since moved on (a toolbar that
+ * was redesigned, a dialog that gained or lost a control), some on a removed
+ * helper. They are kept NAMEABLE rather than deleted: a stale test is a
+ * specification of a behaviour someone once cared about, and deleting it is
+ * the one action that makes the regression unfindable.
+ *
+ * Not run by any gate. To revive one: fix it, then move it to HISTORICAL —
+ * `test_round355_e2e_manifest.mjs` refuses a stale entry that has started
+ * passing, so the move cannot be forgotten.
+ */
+const STALE = [
+  'e2e_round127_click_drag.py',
+  'e2e_round130_alerts_ui.py',
+  'e2e_round131_tv_ui.py',
+  'e2e_round132_replay_topbar.py',
+  'e2e_round145_stress.py',
+  'e2e_round155_tables.py',
+  'e2e_round179_dock.py',
+  'e2e_round181_tooltip.py',
+  'e2e_round193_logs.py',
+  'e2e_round197_intdiv.py',
+  'e2e_round198_tickmodel.py',
+  'e2e_round226_dynamic.py',
+  'e2e_round231_period.py',
+  'e2e_round233_nzbool.py',
+  'e2e_round234_offset.py',
+  'e2e_round242_toolbar.py',
+  'e2e_round243_lines.py',
+  'e2e_round244_elliott.py',
+  'e2e_round246_ux.py',
+  'e2e_round254_style2.py',
+];
+
+/* Cannot even start: they import `e2e_helper_round31/32`, which does not
+ * exist, read a sibling checkout that only ever existed on the old
+ * development machine (<parent>/mt5-roundNN), or hard-code a path on it
+ * (/home/z/my-project). Kept as an explicit list rather than deleted so the
+ * manifest gate can name them instead of failing on "unknown file". */
+const UNDEAD = [
+  'verify_round41.py',
+  'verify_round41_on42.py',
+  'verify_round41_on43.py',
+  'verify_round42.py',
+  'verify_round42_on43.py',
+  'verify_round42_on44.py',
+  'verify_round42_on45.py',
+  'verify_round43.py',
+  'verify_round43_on44.py',
+  'verify_round43_on45.py',
+  'verify_round44.py',
+  'verify_round44_on45.py',
+  'verify_round45.py',
+  'verify_round46.py',
+  'verify_round47.py',
+  'verify_round48.py',
+  'verify_round49.py',
+  'verify_round50.py',
+  'verify_round51.py',
+  'verify_round52.py',
+  'verify_round53.py',
+  'verify_round54.py',
+  'verify_round55.py',
+  'verify_round56.py',
+  'verify_round57.py',
+  'verify_round58.py',
+  'verify_round59.py',
+  'verify_round60.py',
+  'verify_round61.py',
+];
+
+/* Shared modules, not suites. */
+const HELPERS = [
+  'e2e_helper_round31.py',
+  'e2e_helper_round32.py',
+  'e2e_teardown.py',
+];
+
 
 /* Per attempt. A cold Windows runner needs ~30s for a heavy suite; the retry
    path may therefore take up to twice this. */
@@ -372,6 +578,8 @@ async function main() {
   const argv = process.argv.slice(2);
   const all = argv.includes('--all');
   const panels = argv.includes('--panels');
+  const historical = argv.includes('--historical');
+  const stale = argv.includes('--stale');
   const requirePanels = argv.includes('--require-panels');
   const wantList = argv.includes('--list');
   const shardArg = (() => {
@@ -402,22 +610,37 @@ async function main() {
   let files;
   if (all) files = fs.readdirSync(DIR).filter((f) => f.endsWith('.py')).sort();
   else if (filters.length) files = fs.readdirSync(DIR).filter((f) => f.endsWith('.py') && filters.some((s) => f.includes(s))).sort();
-  else if (panels) {
+  else if (historical) {
+    /* ROUND355: the suites nobody has run since they were written. Not in CI —
+       they are here so the coverage can be checked and measured on demand, and
+       so a regression in one of them can be found without `--all` (which also
+       picks up the UNDEAD that cannot start at all). */
+    files = HISTORICAL.filter((f) => fs.existsSync(path.join(DIR, f)));
+    if (!files.length) {
+      console.error('[e2e] no historical suites found');
+      process.exit(1);
+    }
+  } else if (stale) {
+    /* list-only: these are known to fail, so running them is a diagnostic, not a
+       gate. `--list` is the honest way to see what is parked. */
+    files = STALE.filter((f) => fs.existsSync(path.join(DIR, f)));
+    if (!files.length) {
+      console.error('[e2e] no stale suites found');
+      process.exit(1);
+    }
+  } else if (panels) {
     const present = PANEL_SUITES.filter((f) => fs.existsSync(path.join(DIR, f)));
     const missing = PANEL_SUITES.filter((f) => !fs.existsSync(path.join(DIR, f)));
     if (missing.length) {
-      /* An unimplemented phase has nothing to test, so a missing file is a
-         notice, not a failure — but silence would let a whole phase ship with
-         no gate, which is how the four R297 harnesses went unrun for months. */
-      const msg = `[e2e] ${missing.length}/${PANEL_SUITES.length} panel suite(s) not written yet:`;
-      if (requirePanels) {
-        console.error(msg);
-        for (const f of missing) console.error('  ' + f);
-        console.error('[e2e] --require-panels: every phase suite must exist');
-        process.exit(1);
-      }
-      console.log(msg);
-      for (const f of missing) console.log('  ' + f + '  (pending its roadmap phase)');
+      /* ROUND355: this used to be a notice because a phase's suite could still
+         be unwritten. Every phase is shipped and every entry is checked to exist
+         by `test_round355_e2e_manifest.mjs`, so a missing file here means the
+         directory and the list have drifted apart — a real failure, not a
+         pending phase. `--require-panels` is kept for callers that set it. */
+      console.error(`[e2e] ${missing.length}/${PANEL_SUITES.length} panel suite(s) are listed but absent:`);
+      for (const f of missing) console.error('  ' + f);
+      console.error('[e2e] the manifest and the directory have drifted apart');
+      process.exit(1);
     }
     files = present;
     if (!files.length) {

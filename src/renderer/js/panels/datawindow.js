@@ -178,6 +178,10 @@ function dataWindowUpdate(pane, bar, atIndex) {
       k++;
     }
   }
+  /* P2-02: the user's column choice survives a re-render — this runs on both
+     branches (full rebuild and number-only refresh), because a hidden group
+     must not reappear the moment a tick changes a number. */
+  applyColumns();
 };
 
 /* ROUND314 (roadmap P2-02): copy the table or one row as TSV — the format a
@@ -193,6 +197,9 @@ DataWindow.copyAsText = function (onlyRow) {
   const rows = [...box.querySelectorAll('.dw-row')];
   const lines = [];
   for (const r of rows) {
+    /* a hidden column must not be copied: "what you see is what you get" is the
+       first rule of this function */
+    if (r.classList.contains('dw-col-hidden')) continue;
     const k = r.querySelector('.dw-k');
     const v = r.querySelector('.dw-v');
     if (!k || !v) continue;
@@ -241,6 +248,109 @@ DataWindow.init = function () {
     r.innerHTML = icon('save');
     r.addEventListener('click', () => DataWindow.copy(true));
   }
+  const colBtn = document.getElementById('dw-cols');
+  if (colBtn && !colBtn._wired) {
+    colBtn._wired = true;
+    colBtn.innerHTML = icon('settings');
+    colBtn.title = 'Choose columns';
+    colBtn.addEventListener('click', () => DataWindow.toggleColumns());
+  }
 };
 
-export { DataWindow, fmtValue };
+/* ---------------- P2-02: column selection ----------------
+ * The panel shows four groups of rows: the header (Symbol + closed/open),
+ * `Price` (OHLC + Change + Volume), indicator groups, and any extra series.
+ * "Choose columns" is about which of those GROUPS are visible, because a row
+ * carries one number and calling a row a "column" would be a lie.
+ *
+ * The choice persists per group name in one localStorage key. The renderer
+ * never rebuilds the row list from the setting directly — `applyColumns` hides
+ * the rows by name — so a group that does not exist in the current symbol is
+ * simply not found rather than breaking the render.
+ */
+const COL_KEY = 'mt5_dw_columns';
+const COLUMN_GROUPS = ['Price', 'Indicators', 'Series'];
+const COLUMN_LABELS = {
+  Price: 'Price (O/H/L/C, Change, Volume)',
+  Indicators: 'Indicator plots',
+  Series: 'Extra series',
+};
+
+/** Hidden groups -> Set. An empty set means "show everything". */
+DataWindow.hiddenColumns = function () {
+  try {
+    const raw = U.lsGet(COL_KEY, '');
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.filter((g) => COLUMN_GROUPS.includes(g)) : []);
+  } catch (e) { return new Set(); }
+};
+
+/** Persist and re-apply. `groups` is the full hidden list. */
+DataWindow.setHiddenColumns = function (groups) {
+  const clean = [...new Set(groups)].filter((g) => COLUMN_GROUPS.includes(g));
+  try { U.lsSet(COL_KEY, JSON.stringify(clean)); } catch (e) {}
+  applyColumns();
+  return clean;
+};
+
+DataWindow.toggleColumn = function (group) {
+  const h = DataWindow.hiddenColumns();
+  if (h.has(group)) h.delete(group); else h.add(group);
+  return DataWindow.setHiddenColumns([...h]);
+};
+
+/* hide/show the rendered rows by their section. A row is identified by the
+   nearest preceding `.dw-sec` — the same structure the renderer builds, so this
+   needs no parallel model to drift out of sync. */
+function applyColumns() {
+  const box = document.getElementById('dw-rows');
+  if (!box) return;
+  const hidden = DataWindow.hiddenColumns();
+  let section = 'Price';
+  for (const el of [...box.children]) {
+    if (el.classList.contains('dw-sec')) {
+      const name = (el.textContent || '').split('·')[0].trim();
+      section = name === 'Price' ? 'Price'
+        : /^Indicators?$/.test(name) || el.classList.contains('dw-ind-group') ? 'Indicators'
+        : 'Series';
+      el.classList.toggle('dw-col-hidden', hidden.has(section) && section !== 'Price');
+    } else if (el.classList.contains('dw-row')) {
+      /* the header row stays: it names the symbol, not a column */
+      if (el.classList.contains('dw-head')) continue;
+      el.classList.toggle('dw-col-hidden', hidden.has(section));
+    }
+  }
+}
+
+/** The menu itself: a small popup anchored to the button. */
+DataWindow.toggleColumns = function () {
+  const existing = document.getElementById('dw-col-menu');
+  if (existing) { existing.remove(); return existing; }
+  const btn = document.getElementById('dw-cols');
+  const host = btn && btn.parentElement;
+  if (!host) return null;
+  const hidden = DataWindow.hiddenColumns();
+  const menu = U.el('div', 'dw-col-menu', host);
+  menu.id = 'dw-col-menu';
+  for (const g of COLUMN_GROUPS) {
+    const rowEl = U.el('label', 'dw-col-item', menu);
+    const cb = U.el('input', '', rowEl);
+    cb.type = 'checkbox';
+    cb.checked = !hidden.has(g);
+    cb.disabled = g === 'Price';  /* the price block is the panel's purpose */
+    cb.addEventListener('change', () => DataWindow.toggleColumn(g));
+    const txt = U.el('span', '', rowEl);
+    txt.textContent = COLUMN_LABELS[g];
+  }
+  /* a click outside closes it — the convention every popup in this app follows */
+  const away = (e) => {
+    if (menu.contains(e.target) || (btn && btn.contains(e.target))) return;
+    menu.remove();
+    document.removeEventListener('mousedown', away, true);
+  };
+  setTimeout(() => document.addEventListener('mousedown', away, true), 0);
+  return menu;
+};
+
+export { DataWindow, fmtValue, COLUMN_GROUPS };

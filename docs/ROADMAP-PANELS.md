@@ -5,7 +5,7 @@
 > چک‌باکس همان فاز در همین فایل پر می‌شود.
 >
 > تاریخ تدوین: ۲۰۲۶-۱۱-۲۴ · نسخهٔ مبنا: **1.9.233** · وضعیت گیت‌ها:
-> `verify 229/229` · `check:e2e 24/24`
+> `verify 231/231` · `check:e2e 24/24`
 >
 > **همهٔ اعداد این سند گیت‌شده‌اند.** هر عددی که به کد اشاره می‌کند (تعداد تب،
 > تعداد ابزار، تعداد متریک، فهرست سوئیت‌های E2E) با
@@ -81,8 +81,11 @@
 
 ### ۱.۴ گیت‌های موجود (نباید قرمز شوند)
 ```
-npm run verify      → 229/229 واحد + mt5 (۲۰ تست) + smoke
+npm run verify      → 231/231 واحد + mt5 (۲۰ تست) + smoke
 npm run check:e2e   → 24/24 سوئیت Playwright
+npm run check:e2e:panels → 43/43 سوئیت پنل
+npm run check:e2e:historical → 79 سوئیت قدیمی سبز (دستی، نه CI)
+npm run check:e2e:stale      → 20 سوئیت شکسته، فقط فهرست
 npm run check:release -- --tag vX.Y.Z   → ۱۹/۱۹
 npm run check:channel                    → کانال آپدیت ناشناس
 ```
@@ -392,9 +395,25 @@ symbol»، «typing narrows the rows»، «Escape clears the filter»).
 پس SMA که overlay است هم «pane» برچسب می‌خورد؛ حالا `rt.meta.overlay` مرجع است.
 **اثبات شکستن (دیده شد):** حذف تبدیل رنگ ⟶ swatch بی‌رنگ.
 
-## P2-02 · پنجرهٔ داده: ابزار جدول — ۱ روز
-- [ ] انتخاب ستون‌ها، سنجاق‌کردن به crosshair، کپی ردیف/کل جدول
-      (سنجاق به crosshair از P2-01 هست؛ کپی و انتخاب ستون مانده)
+## P2-02 · پنجرهٔ داده: ابزار جدول — ۱ روز ✅
+**انجام شد (1.9.282 — نیمهٔ اول در 1.9.243).**
+
+- [x] کپی ردیف/کل جدول به‌صورت TSV (ROUND314) — «Copy row» فقط وقتی crosshair
+      روی یک کندل است، وگرنه پیام «Hover a bar first» می‌دهد.
+- [x] **انتخاب ستون‌ها (ROUND355):** دکمهٔ `#dw-cols` یک منوی سه‌گانه باز می‌کند
+      (Price / Indicators / Series). انتخاب در `mt5_dw_columns` ذخیره می‌شود،
+      بعد از هر رندر دوباره اعمال می‌شود (وگرنه با اولین tick برمی‌گشت)، و
+      `copyAsText` ردیف‌های مخفی را رد می‌کند — «آنچه می‌بینی همان است که کپی می‌کنی».
+      بلوک Price قابل مخفی‌کردن نیست: هدف پنل خودش است.
+- [x] سنجاق به crosshair: با ROUND312 پیاده شد — هر ردیف مقدار **همان کندلی** را
+      نشان می‌دهد که crosshair رویش است. «سنجاق» در TV همین است؛ سنجاقِ ماندگار
+      (قفل‌کردن یک کندل بعد از برداشتن ماوس) در این اپ نیست و در TV هم پیش‌فرض نیست.
+
+**گیت:** `e2e_round312_datawindow.py` (۲۵) + `test_round312_datawindow.mjs` (۳۶) +
+`test_round355_datawindow_columns.mjs` (۲۸).
+**اثبات شکستن (دیده شد):** حذف `applyColumns()` از انتهای رندر ⟶ «a hidden group
+stays hidden after a re-render» قرمز؛ حذف فیلتر `dw-col-hidden` از `copyAsText`
+⟶ «copy skips a hidden group» قرمز.
 
 ## P2-03 · درخت اشیا: جستجو و تغییرنام — ۳ روز ✅
 **انجام شد (1.9.243).**
@@ -973,8 +992,10 @@ renderer می‌شد. تفاوت مهم: مقایسهٔ موقعیتی بعد ا
 
 **فاز ۶ تمام شد.** پنج قلم P6-01..P6-05 ✅ هستند.
 
-**گیت:** `e2e_round311_pine_editor.py` — تایپ `ta.` → پاپ‌آپ ≥۱۰ آیتم،
-`Tab` تکمیل کند، Save سه نسخه بسازد، diff باز شود.
+**گیت:** `e2e_round328_pine_complete.py` — تایپ `ta.` → پاپ‌آپ ≥۱۰ آیتم،
+`Tab` تکمیل کند، Save سه نسخه بسازد، diff باز شود. (پیش از راند ۳۵۵ این خط به
+`e2e_round311_pine_editor.py` اشاره می‌کرد که هرگز نوشته نشد؛ ادیتور در عمل با
+`round328` گیت می‌شود.)
 
 ---
 
@@ -1781,28 +1802,53 @@ Diagnostics + ابزار گذراندن `DataWindow.update` از آن.
 
 ## ۵) نگاشت گیت‌ها
 
-| فاز | گیت جدید | فایل |
+هر فاز با **سوئیت واقعیِ خودش** گیت می‌شود. این جدول فقط فایل‌هایی را نام
+می‌برد که وجود دارند؛ اگر نامی اینجا نبود، یعنی آن فاز گیت ندارد.
+
+| فاز | گیت (E2E) | گیت (واحد) |
 |---|---|---|
-| ۰ | `e2e_round305_command_palette.py` ✅ + `e2e_round306_chart_menu.py` ✅ + `e2e_round307_shortcuts.py` + `test_round305_keys.mjs` + `test_roadmap_consistency.mjs` ✅ | — |
-| ۱ | `e2e_round310_watchlists.py` | — |
-| ۲ | `e2e_round312_datawindow.py` | — |
-| ۳ | `e2e_round315_alerts.py` | — |
-| ۴ | `e2e_round309_trading.py` | — |
-| ۵ | `e2e_round310_tester.py` | — |
-| ۶ | `e2e_round311_pine_editor.py` | — |
-| ۷ | `e2e_round312_ts_news.py` | — |
-| ۸ | `e2e_round313_chart_core.py` + `e2e_round337_chart_styles.py` + `e2e_round338_volume_profile.py` + `e2e_round339_scale_menu.py` | — |
-| ۹ | آدیت R303 گسترش‌یافته | `tests/archive/e2e/audit_r303_indicator_math.py` |
-| ۱۰ | `e2e_round314_drawing_extra.py` | — |
-| ۱۱ | `e2e_round315_screener.py` | — |
-| ۱۲ | `e2e_round316_nontime.py` و … | — |
+| ۰ | `e2e_round305_command_palette.py` + `e2e_round306_chart_menu.py` + `e2e_round307_shortcuts.py` + `e2e_round308_ind_templates.py` + `e2e_round309_consistency.py` | `test_round305_command_palette.mjs` + `test_round306_chart_menu.mjs` + `test_round307_shortcuts.mjs` + `test_round308_ind_templates.mjs` + `test_round309_consistency.mjs` + `test_roadmap_consistency.mjs` |
+| ۱ | `e2e_round310_watchlists.py` + `e2e_round311_watchlist_rows.py` | `test_round310_watchlist_lists.mjs` |
+| ۲ | `e2e_round312_datawindow.py` + `e2e_round313_objects.py` | `test_round312_datawindow.mjs` + `test_round313_objects.mjs` |
+| ۳ | `e2e_round315_alerts.py` + `e2e_round317_alert_editor.py` + `e2e_round318_watchlist_alert.py` + `e2e_round316_delivery.py` | `test_round315_alert_conditions.mjs` + `test_round317_alert_editor.mjs` |
+| ۴ | `e2e_round319_ladder.py` + `e2e_round320_trailing.py` + `e2e_round321_oco.py` + `e2e_round322_trade_sound.py` + `e2e_round323_history_csv.py` | `test_round319_ladder.mjs` + `test_round321_oco.mjs` + `test_round322_trade_sound.mjs` + `test_round323_history_csv.mjs` |
+| ۵ | `e2e_round324_tester_summary_csv.py` + `e2e_round325_equity_curve.py` + `e2e_round326_share_report.py` + `e2e_round327_strategy_compare.py` | `test_round324…` تا `test_round327…` |
+| ۶ | `e2e_round328_pine_complete.py` + `e2e_round329_pine_versions.py` + `e2e_round330_pine_profile.py` + `e2e_round331_pine_gallery.py` | `test_round328_pine_symbols.mjs` + `test_round329_pine_versions.mjs` + `test_round330_pine_profile.mjs` + `test_round331_pine_gallery.mjs` |
+| ۷ | `e2e_round332_ts_filter.py` + `e2e_round333_news_filter.py` + `e2e_round334_news_alerts.py` + `e2e_round335_dividends.py` | `test_round332…` تا `test_round335…` |
+| ۸ | `e2e_round313_chart_core.py` + `e2e_round337_chart_styles.py` + `e2e_round338_volume_profile.py` + `e2e_round339_scale_menu.py` | `test_round337…` تا `test_round339…` |
+| ۹ | `audit_r303_indicator_math.py` | `test_round341_indicator_wave.mjs` |
+| ۱۰ | `e2e_round314_drawing_extra.py` | `test_round343_image_sticker.mjs` |
+| ۱۱ | `e2e_round315_screener.py` | `test_round345_screener.mjs` |
+| ۱۲ | `e2e_round316_nontime.py` + `e2e_round316_tpo.py` + `e2e_round316_footprint.py` + `e2e_round316_deep_backtest.py` | `test_round346…` تا `test_round350…` |
+| ۱۳ | `e2e_round316_profiler.py` + `e2e_round316_help.py` + `e2e_round316_sweep.py` | `test_round351…` تا `test_round352…` |
 
-همه باید در `scripts/checks/e2e-gate.mjs` ثبت شوند (فاز ۰ آن‌ها را به
-`check:e2e` و `check:e2e:panels` تقسیم می‌کند)، وگرنه مثل چهار هارنس قدیمی
-«قابل اجرا ولی اجرا نشده» می‌مانند.
+**راند ۳۵۵ — فهرست کامل شد.** پیش از این، هفت نام در `PANEL_SUITES` بود که
+فایل نداشتند (`round306_watchlist`, `round307_datawindow_objects`,
+`round308_alerts`, `round309_trading`, `round310_tester`,
+`round311_pine_editor`, `round312_ts_news`) — بقایای نام‌گذاری اولیه که هر فاز
+در عمل با سوئیت دیگری گیت شده بود. حالا `PANEL_SUITES` **۴۳ فایل موجود** است و
+`test_round355_e2e_manifest.mjs` تضمین می‌کند هیچ فایلی در پوشهٔ E2E بدون
+طبقه‌بندی نماند.
 
-**هزینهٔ واقعی گیت‌ها:** ۱۳ سوئیت جدید × ~۴۰ ثانیه ≈ ۹ دقیقه فقط برای پنل‌ها.
-با `--shard` روی دو job موازی، هر job ~۵ دقیقه — داخل بودجهٔ ۲۰ دقیقه.
+| فهرست در `e2e-gate.mjs` | تعداد | اجرا با |
+|---|---|---|
+| `CURATED` | ۲۴ | `npm run check:e2e` (CI) |
+| `PANEL_SUITES` | ۴۳ | `npm run check:e2e:panels` (CI) |
+| `HISTORICAL` | ۷۹ | `npm run check:e2e:historical` (فقط دستی) |
+| `STALE` | ۲۰ | `npm run check:e2e:stale --list` (اجرا = تشخیص) |
+| `UNDEAD` | ۲۹ | هرگز — به فایل/مسیر ناموجود اشاره می‌کنند |
+| `HELPERS` | ۳ | ماژول مشترک، نه سوئیت |
+
+**راند ۳۵۵ روی داده سنجیده شد، نه روی حدس.** `scripts/checks/historical-survey.py`
+هر ۱۰۰ سوئیت قدیمی را اجرا کرد (۲۱ دقیقه): **۷۹ سبز، ۲۰ شکسته، ۱ مرده**. نتیجه در
+`HISTORICAL_SURVEY` داخل گیت ثبت است و `test_round355_e2e_manifest.mjs` اعداد را
+با طول فهرست‌ها مقایسه می‌کند — پس یک ادعای خوش‌بینانه در سند نمی‌تواند از گیت
+جانب بیند.
+
+**چرا HISTORICAL در CI نیست:** هر سوئیت یک provider + Chromium بالا می‌آورد.
+۷۹ سوئیت دیگر ≈ ۱۵–۲۰ دقیقهٔ اضافه است و job ویندوز همین حالا ۱۸ از ۲۰ دقیقهٔ
+خود را مصرف می‌کند. اگر روزی روی shardهای موازی پخش شوند، باید **اول** بودجهٔ CI
+بالا برود، وگرنه job به سقف می‌خورد.
 
 ---
 

@@ -195,6 +195,21 @@
 .dw-row.dw-head { border-bottom: 1px solid var(--border); margin-bottom: 6px; padding-bottom: 9px; }
 .dw-row.dw-head .dw-v { color: var(--white); font-weight: 700; }
 
+/* ROUND355 (P2-02): a column the user hid. Kept as a class on the rendered row
+   rather than rebuilding the list, so a live tick cannot lose the choice. */
+.dw-col-hidden { display: none; }
+
+/* the column picker, anchored in the panel header like every other popup here */
+.dw-col-menu {
+  position: absolute; z-index: 40; top: 28px; right: 6px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 2px; box-shadow: 0 6px 18px rgba(0,0,0,.35); min-width: 200px;
+}
+.dw-col-item { display: flex; align-items: center; gap: 8px; padding: 5px 10px;
+  font-size: 12px; color: var(--text); cursor: pointer; }
+.dw-col-item:hover { background: var(--hover); }
+.dw-col-item input { margin: 0; }
+
 /* BUG-013: stale watchlist rows — ticks stopped (closed market / weekend /
    dead feed): the last known values dim but stay readable, with a tooltip */
 
