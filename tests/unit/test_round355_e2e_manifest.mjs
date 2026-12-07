@@ -38,7 +38,7 @@ const ok = (cond, label, extra) => {
   else { fail++; console.log('  FAIL ' + label + (extra === undefined ? '' : ' - ' + JSON.stringify(extra))); }
 };
 
-const gateSrc = fs.readFileSync(GATE, 'utf8');
+const gateSrc = fs.readFileSync(GATE, 'utf8').replace(/\r\n/g, '\n');
 
 /** Read one `const NAME = [ ... ];` list out of the gate. */
 function list(name) {
@@ -111,7 +111,7 @@ console.log('[3] the HISTORICAL suites are real, runnable files');
   for (const f of LISTS.HISTORICAL) {
     const p = path.join(DIR, f);
     if (!fs.existsSync(p)) { ok(false, f + ' exists'); continue; }
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     /* a suite that a gate can run must boot on its own or through a main() */
     const runnable = /if __name__ == ['"]__main__['"]/.test(s) || /^def main\(/m.test(s);
     ok(runnable, f + ' has an entry point');
@@ -137,12 +137,12 @@ console.log('[4] the UNDEAD are dead for a stated reason');
   const isDead = (s) => DEAD_MARK.some((re) => re.test(s));
 
   for (const f of LISTS.UNDEAD) {
-    const s = fs.readFileSync(path.join(DIR, f), 'utf8');
+    const s = fs.readFileSync(path.join(DIR, f), 'utf8').replace(/\r\n/g, '\n');
     ok(isDead(s), f + ' is still dead (that is why it is here)');
   }
   /* an UNDEAD that becomes runnable must move to HISTORICAL, not linger */
   for (const f of LISTS.UNDEAD) {
-    const s = fs.readFileSync(path.join(DIR, f), 'utf8');
+    const s = fs.readFileSync(path.join(DIR, f), 'utf8').replace(/\r\n/g, '\n');
     ok(isDead(s), f + ' has been repaired - move it to HISTORICAL');
   }
 }
@@ -199,7 +199,7 @@ console.log('[5b] the split is honest: HISTORICAL is green, STALE is not');
 
 console.log('[6] the roadmap no longer points at suites that do not exist');
 {
-  const doc = fs.readFileSync(ROADMAP, 'utf8');
+  const doc = fs.readFileSync(ROADMAP, 'utf8').replace(/\r\n/g, '\n');
   /* §5's gate map and the phase-6 gate line used to name phantom files. The doc
      may still MENTION a phantom while explaining that it was removed — what it
      must not do is present one as the gate of a phase. So the check is on a
@@ -246,7 +246,8 @@ console.log('[8] the panel gate runs in its own CI job, not inside the verify jo
   /* ROUND355: the panels step sat inside the Windows job, which then measured
      18m23s one run and was killed at 20m the next. The gate's own docs said the
      panel suites "live in their own job"; this pins that to the workflow. */
-  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
+    .replace(/\r\n/g, '\n');
   ok(/^  panels:$/m.test(wf), 'the workflow has a panels job');
   /* the panels job must run check:e2e:panels */
   const job = /^  panels:\n([\s\S]*?)(?=^  [a-z]+:$)/m.exec(wf);
@@ -261,7 +262,7 @@ console.log('[8] the panel gate runs in its own CI job, not inside the verify jo
 
 console.log('[8b] the counts the docs state are the counts the manifest has');
 {
-  const handoff = fs.readFileSync(path.join(ROOT, 'docs', 'HANDOFF-CURRENT.md'), 'utf8');
+  const handoff = fs.readFileSync(path.join(ROOT, 'docs', 'HANDOFF-CURRENT.md'), 'utf8').replace(/\r\n/g, '\n');
   /* The status TABLE row is the authoritative place; the changelog lines further
      down record historical sizes (24/24, 31/31 …) and must not be matched. */
   const m = /\|\s*E2E panels gate\s*\|\s*[^|]*?(\d+)\/(\d+)/.exec(handoff);
@@ -291,7 +292,7 @@ console.log('[9] every STALE suite can still be identified and revived deliberat
     const p = path.join(DIR, f);
     ok(fs.existsSync(p), f + ' exists');
     if (!fs.existsSync(p)) continue;
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     ok(/if __name__ == ['"]__main__['"]/.test(s) || /^def main\(/m.test(s),
       f + ' has an entry point (it is a test, not a fragment)');
     /* and it must not be dead for the mechanical reasons UNDEAD covers */

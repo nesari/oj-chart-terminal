@@ -44,7 +44,7 @@ const ok = (cond, label, extra) => {
 
 /** The gate's own lists — read, never duplicated. A copy would drift. */
 function suiteList(name) {
-  const src = fs.readFileSync(GATE, 'utf8');
+  const src = fs.readFileSync(GATE, 'utf8').replace(/\r\n/g, '\n');
   const m = new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\n\\];').exec(src);
   if (!m) throw new Error(name + ' not found in ' + GATE);
   return [...m[1].matchAll(/'([^']+\.py)'/g)].map((x) => x[1]);
@@ -58,7 +58,7 @@ const CONDITION_WAITS = /\b(settle|settle_boot|settle_quote|settle_dialog|settle
 console.log('[1] the shared helper exists and is dependency-free');
 {
   ok(fs.existsSync(HELPER), 'tests/archive/e2e/e2e_teardown.py exists');
-  const src = fs.readFileSync(HELPER, 'utf8');
+  const src = fs.readFileSync(HELPER, 'utf8').replace(/\r\n/g, '\n');
   ok(/^def settle\(/m.test(src), 'it defines settle()');
   ok(/^def settle_boot\(/m.test(src), 'it defines settle_boot()');
   ok(/^def settle_quote\(/m.test(src), 'it defines settle_quote()');
@@ -81,7 +81,7 @@ console.log('[2] no gated suite is fixed-waits-only');
   for (const f of [...suites, ...curatedSuites()]) {
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) continue;        /* a not-yet-written suite is the gate's job, not this one */
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     const sleeps = count(s, /\.wait_for_timeout\s*\(/g);
     const conds = count(s, CONDITION_WAITS);
     if (sleeps > 0 && conds === 0) blind.push(f + ' (' + sleeps + ' fixed, 0 condition)');
@@ -107,7 +107,7 @@ console.log('[2b] no gated suite sleeps 1-3s right after the app appears');
   for (const f of [...panelSuites(), ...curatedSuites()]) {
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) continue;
-    const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
+    const lines = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n').split(/\r?\n/);
     const i = lines.findIndex((l) => /wait_for_selector\('#app/.test(l));
     if (i < 0) continue;
     const window = [];
@@ -140,7 +140,7 @@ console.log('[3] the ROUND354 conversions stay converted');
     ok(listed.has(f), f + ' is still in PANEL_SUITES');
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) { ok(false, f + ' exists'); continue; }
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     ok(count(s, /\.wait_for_timeout\s*\(/g) === 0,
       f + ' has no fixed waits left', count(s, /\.wait_for_timeout\s*\(/g));
     ok(/from e2e_teardown import [^\n]*\bsettle\b/.test(s),
@@ -168,7 +168,7 @@ console.log('[4] the eleven boot-sleep conversions use settle_boot');
     ok(listed.has(f), f + ' is still in PANEL_SUITES');
     const p = path.join(E2E, f);
     if (!fs.existsSync(p)) { ok(false, f + ' exists'); continue; }
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     ok(/from e2e_teardown import [^\n]*\bsettle_boot\b/.test(s),
       f + ' imports settle_boot');
     ok(/settle_boot\s*\(page\)/.test(s), f + ' calls settle_boot(page)');
@@ -184,7 +184,7 @@ console.log('[5] the two order suites wait for a quote, not just bars');
 {
   for (const f of ['e2e_round320_trailing.py', 'e2e_round321_oco.py']) {
     const p = path.join(E2E, f);
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     ok(/from e2e_teardown import [^\n]*\bsettle_quote\b/.test(s),
       f + ' imports settle_quote');
     ok(/settle_quote\s*\(page\)/.test(s), f + ' calls settle_quote(page) before its first order');
@@ -194,7 +194,7 @@ console.log('[5] the two order suites wait for a quote, not just bars');
 console.log('[6] the ladder does not wait for a tick to show its own pane');
 {
   const p = path.join(ROOT, 'src', 'renderer', 'js', 'trade', 'ladder.js');
-  const s = fs.readFileSync(p, 'utf8');
+  const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
   ok(/seedFromPane\s*\(/.test(s), 'the ladder can seed its mid from the chart');
   ok(/if \(this\._mid == null\) this\.seedFromPane\(\)/.test(s),
     'rows() seeds itself, so build() never renders an empty ladder on a live pane');
@@ -216,7 +216,7 @@ console.log('[6b] the load gate covers the suites that only failed in the full r
      panel run. */
   const p = path.join(ROOT, 'scripts', 'checks', 'e2e-load-gate.py');
   ok(fs.existsSync(p), 'the load gate exists');
-  const src = fs.readFileSync(p, 'utf8');
+  const src = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
   for (const f of ['e2e_round320_trailing.py', 'e2e_round321_oco.py', 'e2e_round323_history_csv.py']) {
     ok(src.includes(f), f + ' is in the load gate list');
   }
@@ -241,7 +241,7 @@ console.log('[6c] the ink probe reports the PEAK, not the last sample');
   ]) {
     const p = path.join(E2E, file);
     ok(fs.existsSync(p), file + ' exists');
-    const s = fs.readFileSync(p, 'utf8');
+    const s = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
     ok(rx.test(s), file + ' keeps the maximum ink seen');
     ok(!/^\s+ink = sample(?:Ink)?\(\);/m.test(s),
       file + ' does not overwrite the peak with the most recent sample');
@@ -256,7 +256,7 @@ console.log('[7] a failing suite explains itself in the gate log');
      arrived, so the filter matched nothing and printed nothing. A red gate that
      cannot say why is worse than no gate: someone has to reproduce the failure
      blind. Two fixes are pinned here. */
-  const src = fs.readFileSync(GATE, 'utf8');
+  const src = fs.readFileSync(GATE, 'utf8').replace(/\r\n/g, '\n');
   ok(/PYTHONUNBUFFERED/.test(src),
     'the gate runs suites unbuffered, so output survives a kill');
   ok(/r\.tail/.test(src),
