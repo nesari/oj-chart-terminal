@@ -241,7 +241,25 @@ console.log('[7] the gate list is free of phantom files');
     LISTS.PANEL_SUITES.filter((f) => !fs.existsSync(path.join(DIR, f))));
 }
 
-console.log('[8] the counts the docs state are the counts the manifest has');
+console.log('[8] the panel gate runs in its own CI job, not inside the verify job');
+{
+  /* ROUND355: the panels step sat inside the Windows job, which then measured
+     18m23s one run and was killed at 20m the next. The gate's own docs said the
+     panel suites "live in their own job"; this pins that to the workflow. */
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  ok(/^  panels:$/m.test(wf), 'the workflow has a panels job');
+  /* the panels job must run check:e2e:panels */
+  const job = /^  panels:\n([\s\S]*?)(?=^  [a-z]+:$)/m.exec(wf);
+  ok(!!job, 'the panels job has a body');
+  ok(!!job && /check:e2e:panels/.test(job[1]), 'and it runs check:e2e:panels');
+  /* and the windows job must NOT — that is the regression this exists for */
+  const win = /^  windows:\n([\s\S]*?)(?=^  [a-z]+:$)/m.exec(wf);
+  ok(!!win, 'the windows job exists');
+  ok(!!win && !/check:e2e:panels/.test(win[1]),
+    'the windows verify job does NOT run the panel gate inline');
+}
+
+console.log('[8b] the counts the docs state are the counts the manifest has');
 {
   const handoff = fs.readFileSync(path.join(ROOT, 'docs', 'HANDOFF-CURRENT.md'), 'utf8');
   /* The status TABLE row is the authoritative place; the changelog lines further

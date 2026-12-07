@@ -233,13 +233,20 @@ console.log('[6c] the ink probe reports the PEAK, not the last sample');
      returned a trough as the answer — 160 after a peak of thousands, against a
      >200 threshold. That is the whole failure, and it cannot be reproduced on
      demand (it needs the sample to land mid-clear), so the guard has to be
-     structural rather than a re-run. */
-  const p = path.join(E2E, 'e2e_round313_chart_core.py');
-  const s = fs.readFileSync(p, 'utf8');
-  ok(/ink = Math\.max\(ink, sample\(\)\)/.test(s),
-    'the style probe keeps the maximum ink seen');
-  ok(!/^\s+ink = sample\(\);/m.test(s),
-    'it does not overwrite the peak with the most recent sample');}
+     structural rather than a re-run.
+     ROUND355 found the same shape a second time in the volume profile overlay. */
+  for (const [file, rx] of [
+    ['e2e_round313_chart_core.py', /ink = Math\.max\(ink, sample\(\)\)/],
+    ['e2e_round338_volume_profile.py', /ink = Math\.max\(ink, sampleInk\(\)\)/],
+  ]) {
+    const p = path.join(E2E, file);
+    ok(fs.existsSync(p), file + ' exists');
+    const s = fs.readFileSync(p, 'utf8');
+    ok(rx.test(s), file + ' keeps the maximum ink seen');
+    ok(!/^\s+ink = sample(?:Ink)?\(\);/m.test(s),
+      file + ' does not overwrite the peak with the most recent sample');
+  }
+}
 
 console.log('[7] a failing suite explains itself in the gate log');
 {

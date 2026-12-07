@@ -121,23 +121,33 @@ def main():
               VP.set('on', true);
               VP.set('mode', 'session');
               VP.reset();
-              await new Promise((r) => setTimeout(r, 900));
-              const res = VP.profileFor(pane);
-              /* the visible price range the chart is showing */
-              let lo = Infinity, hi = -Infinity;
-              for (const b of pane.bars) { if (b.low < lo) lo = b.low; if (b.high > hi) hi = b.high; }
-              /* ink on the canvas, to prove it PAINTED rather than only computed */
-              const ink = (() => {
+              /* ROUND355: wait for PAINT, not for 900ms. The overlay repaints on
+                 the next frame after the profile is computed, and on a loaded
+                 runner that can be later than a fixed sleep. Keep the MAX ink
+                 seen, not the last sample: the demo feed repaints while this
+                 polls, so a sample can land mid-clear (observed 33 against a >50
+                 threshold, the same shape as the round313 ink flake). */
+              const sampleInk = () => {
                 try {
                   const cv = pane.overlay;
-                  if (!cv) return null;
+                  if (!cv) return 0;
                   const ctx = cv.getContext('2d');
                   const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
                   let n = 0;
                   for (let i = 3; i < d.length; i += 4 * 53) if (d[i] > 6) n++;
                   return n;
-                } catch (e) { return null; }
-              })();
+                } catch (e) { return 0; }
+              };
+              let ink = 0;
+              for (let k = 0; k < 40; k++) {
+                await new Promise((r) => setTimeout(r, 100));
+                ink = Math.max(ink, sampleInk());
+                if (ink > 50) break;
+              }
+              const res = VP.profileFor(pane);
+              /* the visible price range the chart is showing */
+              let lo = Infinity, hi = -Infinity;
+              for (const b of pane.bars) { if (b.low < lo) lo = b.low; if (b.high > hi) hi = b.high; }
               return {
                 got: !!res,
                 poc: res && res.va ? res.va.pocPrice : null,

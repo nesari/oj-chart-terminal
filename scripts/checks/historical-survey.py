@@ -60,9 +60,12 @@ def main():
     for r in results:
         counts[r['kind']] = counts.get(r['kind'], 0) + 1
     print('\n[survey] %s  (%ds total)' % (counts, int(time.time() - t_start)), flush=True)
-    import json
-    json.dump({'counts': counts, 'results': results}, open(OUT, 'w', encoding='utf-8'), indent=1)
-    print('[survey] saved ' + OUT, flush=True)
+    if limit >= len(suites):
+        import json
+        json.dump({'counts': counts, 'results': results}, open(OUT, 'w', encoding='utf-8'), indent=1)
+        print('[survey] saved ' + OUT, flush=True)
+    else:
+        print('[survey] partial run (' + str(len(suites)) + ' of the list) - result not saved', flush=True)
     return 0
 
 
