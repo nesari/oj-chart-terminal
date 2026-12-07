@@ -1809,7 +1809,7 @@ Diagnostics + ابزار گذراندن `DataWindow.update` از آن.
 |---|---|---|
 | ۰ | `e2e_round305_command_palette.py` + `e2e_round306_chart_menu.py` + `e2e_round307_shortcuts.py` + `e2e_round308_ind_templates.py` + `e2e_round309_consistency.py` | `test_round305_command_palette.mjs` + `test_round306_chart_menu.mjs` + `test_round307_shortcuts.mjs` + `test_round308_ind_templates.mjs` + `test_round309_consistency.mjs` + `test_roadmap_consistency.mjs` |
 | ۱ | `e2e_round310_watchlists.py` + `e2e_round311_watchlist_rows.py` | `test_round310_watchlist_lists.mjs` |
-| ۲ | `e2e_round312_datawindow.py` + `e2e_round313_objects.py` | `test_round312_datawindow.mjs` + `test_round313_objects.mjs` |
+| ۲ | `e2e_round312_datawindow.py` + `e2e_round313_objects.py` | `test_round312_datawindow.mjs` + `test_round313_objects.mjs` + `test_round355_datawindow_columns.mjs` |
 | ۳ | `e2e_round315_alerts.py` + `e2e_round317_alert_editor.py` + `e2e_round318_watchlist_alert.py` + `e2e_round316_delivery.py` | `test_round315_alert_conditions.mjs` + `test_round317_alert_editor.mjs` |
 | ۴ | `e2e_round319_ladder.py` + `e2e_round320_trailing.py` + `e2e_round321_oco.py` + `e2e_round322_trade_sound.py` + `e2e_round323_history_csv.py` | `test_round319_ladder.mjs` + `test_round321_oco.mjs` + `test_round322_trade_sound.mjs` + `test_round323_history_csv.mjs` |
 | ۵ | `e2e_round324_tester_summary_csv.py` + `e2e_round325_equity_curve.py` + `e2e_round326_share_report.py` + `e2e_round327_strategy_compare.py` | `test_round324…` تا `test_round327…` |
