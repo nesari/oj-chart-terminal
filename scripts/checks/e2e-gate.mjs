@@ -66,8 +66,14 @@
  *
  * The roadmap's panel suites live in PANEL_SUITES and are gated by
  * `check:e2e:panels` (a separate CI job), so `check:e2e` keeps its own budget
- * even after all 13 phases land. A suite listed there but not written yet is
- * skipped with a notice; `--require-panels` turns that notice into a failure.
+ * even after all 13 phases land. A suite listed there but not written yet was
+ * originally a notice; ROUND355 made every phase shipped, so a missing panel
+ * file is now an error.
+ *
+ * ROUND355: the remaining suites in the directory are classified too —
+ * HISTORICAL (green, `--historical`), STALE (known-failing, `--stale`), UNDEAD
+ * (cannot start) and the shared HELPERS. `test_round355_e2e_manifest.mjs`
+ * refuses an unclassified .py, so the coverage cannot go invisible again.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -580,7 +586,6 @@ async function main() {
   const panels = argv.includes('--panels');
   const historical = argv.includes('--historical');
   const stale = argv.includes('--stale');
-  const requirePanels = argv.includes('--require-panels');
   const wantList = argv.includes('--list');
   const shardArg = (() => {
     const i = argv.indexOf('--shard');
@@ -636,7 +641,7 @@ async function main() {
          be unwritten. Every phase is shipped and every entry is checked to exist
          by `test_round355_e2e_manifest.mjs`, so a missing file here means the
          directory and the list have drifted apart — a real failure, not a
-         pending phase. `--require-panels` is kept for callers that set it. */
+         pending phase. */
       console.error(`[e2e] ${missing.length}/${PANEL_SUITES.length} panel suite(s) are listed but absent:`);
       for (const f of missing) console.error('  ' + f);
       console.error('[e2e] the manifest and the directory have drifted apart');

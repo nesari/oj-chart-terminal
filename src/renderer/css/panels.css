@@ -207,7 +207,7 @@
 }
 .dw-col-item { display: flex; align-items: center; gap: 8px; padding: 5px 10px;
   font-size: 12px; color: var(--text); cursor: pointer; }
-.dw-col-item:hover { background: var(--hover); }
+.dw-col-item:hover { background: var(--panel2); }
 .dw-col-item input { margin: 0; }
 
 /* BUG-013: stale watchlist rows — ticks stopped (closed market / weekend /
