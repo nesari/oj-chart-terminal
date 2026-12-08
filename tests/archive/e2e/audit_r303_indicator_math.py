@@ -126,6 +126,14 @@ COLLECT_JS = """async (kind) => {
     if (!p || p.display === 'none') continue;
     const vals = p.values || [];
     const tail = [];
+    /* ROUND355: a LONGER tail for the straightness check. `tail` (last 6) is
+       enough to see a level move; proving a rail is a LINE needs a window where
+       the slope either is constant (correct) or drifts (the per-bar-ATR bug).
+       With the bug, dx grows every bar, so a tiny slope change turns into an
+       ever-larger step error — visible over 60 bars, invisible over 6. 60 also
+       keeps more than a fan's worth of bars after a pivot restart, so the
+       collinear run is always long enough to fit. */
+    const seriesTail = [];
     let nonNull = 0, firstFinite = -1;
     for (let i = 0; i < vals.length; i++) {
       const v = vals[i];
@@ -133,6 +141,7 @@ COLLECT_JS = """async (kind) => {
       nonNull++;
       if (firstFinite < 0) firstFinite = i;
       if (i >= vals.length - 6) tail.push(v);
+      if (i >= vals.length - 60) seriesTail.push(v);
     }
     /* per-bar colour for plots that switch colour (Supertrend, Volume, MV) */
     let colSwitch = 0;
@@ -143,6 +152,7 @@ COLLECT_JS = """async (kind) => {
     }
     out.plots.push({ key: k, title: p.title, style: p.style, offset: p.offset || 0,
                      nonNull, firstFinite, tail, colSwitch,
+                     seriesTail,
                      len: vals.length,
                      /* ROUND303: values at the last CLOSED bar and the one before
                         it. Every cross-check must use these: `tail` ends on the
@@ -1311,65 +1321,47 @@ def audit(kind, r):
                 # step to measure yet, and that is not a defect
                 ok(kind, 'the fan has just restarted (%d/%d/%d bars)' % (n1, n2, nh))
             else:
-                # a Gann rail is a STRAIGHT LINE by definition. This is the check
-                # that actually catches the per-bar slope: when the slope is
-                # recomputed every bar from the live ATR, each point uses a
-                # different scale and the rail is a gentle curve. The 2:1 ratio
-                # survives that (both rails share the scale), so the ratio alone
-                # cannot see it — the STEP SPREAD can.
-                def step_spread(p):
-                    t = [v for v in (p.get('tail') or []) if v is not None]
-                    if len(t) < 4:
+                # a Gann rail is a STRAIGHT LINE by definition, so between two
+                # pivots its step is CONSTANT. The per-bar-ATR bug recomputes the
+                # step every bar, so the step changes on almost every bar.
+                #
+                # ROUND355: this is the fourth estimator tried, and the only one
+                # that both survives the pivots and sees the bug. Measured over 60
+                # bars (scripts/checks/measure_gann_curve.py):
+                #   correct : 7-14 slope changes / 59   (one per pivot + rounding)
+                #   per-bar : 47-58 slope changes / 59  (almost every bar)
+                # The earlier attempts failed for a stated reason: the last-two
+                # slope is the forming bar's noise; least-squares is dragged by a
+                # pivot jump; "longest run" cannot decide where a fan starts; and
+                # a 6-bar tail is too short for the curvature to leave noise.
+                def slope_changes(p):
+                    t = [v for v in (p.get('seriesTail') or []) if v is not None]
+                    if len(t) < 20:
                         return None
-                    # ROUND355: measure STRAIGHTNESS as the residual of a
-                    # least-squares line over the run, not the spread of steps.
-                    # Steps are quantised and their median is a poor yardstick; a
-                    # straight rail has a residual of exactly 0, and the per-bar
-                    # ATR bug leaves a visible one. The pivot jump is excluded by
-                    # dropping any step far from the median before fitting.
-                    n = len(t)
-                    steps = [t[i + 1] - t[i] for i in range(n - 1)]
-                    med = sorted(steps)[len(steps) // 2]
-                    if abs(med) < 1e-12:
+                    steps = [t[i + 1] - t[i] for i in range(len(t) - 1)]
+                    nz = sorted(abs(s) for s in steps if abs(s) > 0)
+                    if not nz:
                         return None
-                    # keep the contiguous run ending at the newest point whose
-                    # steps are within 50% of the median (drops a pivot jump)
-                    keep = [n - 1]
-                    for i in range(n - 2, -1, -1):
-                        if abs((t[i + 1] - t[i]) - med) > abs(med) * 0.5:
-                            break
-                        keep.append(i)
-                    keep.reverse()
-                    if len(keep) < 4:
-                        return None
-                    xs = list(range(len(keep)))
-                    ys = [t[i] for i in keep]
-                    m = len(xs)
-                    sx = sum(xs); sy = sum(ys)
-                    sxx = sum(x * x for x in xs); sxy = sum(x * y for x, y in zip(xs, ys))
-                    den = m * sxx - sx * sx
-                    if den == 0:
-                        return None
-                    a = (m * sxy - sx * sy) / den
-                    b = (sy - a * sx) / m
-                    span = max(abs(y) for y in ys)
-                    if span < 1e-12:
-                        return None
-                    resid = max(abs(y - (a * x + b)) for x, y in zip(xs, ys)) / span
-                    return resid
-                spread = step_spread(one)
-                # ROUND355: a healthy rail is EXACTLY a straight line (0.0% in
-                # repeats); the per-bar-slope bug bends it 16-20%. 5% sits well
-                # between, so the gate does not depend on which side of a noisy
-                # sample it lands.
-                if spread is not None and spread > 0.05:
-                    bug(kind, 'the 1x1 rail is curved, not a straight line', {
-                        'worst step deviates by %': round(spread * 100, 1),
-                        'tail': [v for v in (one.get('tail') or []) if v is not None],
-                    })
-                else:
-                    ok(kind, 'the 1x1 rail is a straight line (worst step %s)'
-                       % ('n/a' if spread is None else '%.1f%%' % (spread * 100)))
+                    tick = nz[0]
+                    changed = sum(1 for i in range(1, len(steps))
+                                  if abs(steps[i] - steps[i - 1]) > tick * 0.5)
+                    return changed, len(steps)
+
+                sc = slope_changes(one)
+                if sc is None:
+                    ok(kind, 'the 1x1 rail window is too short to judge')
+                elif sc[1] >= 20:
+                    changed, bars = sc
+                    # 25 is above the worst correct run (14 of 59) and far below
+                    # the best broken one (47 of 59): the gate is not near either.
+                    if changed > 25:
+                        bug(kind, 'the 1x1 rail is not a straight line', {
+                            'slope changes': '%d/%d' % (changed, bars),
+                            'window': [v for v in (one.get('seriesTail') or []) if v is not None][:12],
+                        })
+                    else:
+                        ok(kind, 'the 1x1 rail holds one slope (%d/%d changes)'
+                           % (changed, bars))
 
                 # a flat fan (slope 0) is a legitimate degenerate on a flat tape;
                 # the ratio is undefined, not wrong

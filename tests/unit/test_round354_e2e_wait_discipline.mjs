@@ -248,6 +248,31 @@ console.log('[6c] the ink probe reports the PEAK, not the last sample');
   }
 }
 
+console.log('[6d] the Gann rail is gated for straightness, not just its 2:1 ratio');
+{
+  /* ROUND355: the 2:1 ratio assertion CANNOT catch the per-bar-ATR bug, because
+     both rails share the scale. The audit needs the slope-change count and the
+     collector needs the longer window it reads; deleting either silently
+     removes the only gate for that bug. */
+  const audit = fs.readFileSync(path.join(E2E, 'audit_r303_indicator_math.py'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  ok(/seriesTail/.test(audit), 'the collector ships a 60-bar window');
+  ok(/vals\.length - 60/.test(audit), 'and it is 60 bars, not the 6-bar tail');
+  ok(/slope_changes/.test(audit), 'the audit counts slope changes');
+  ok(/the 1x1 rail is not a straight line/.test(audit),
+    'and fails when the rail is not straight');
+  ok(/correct : 7-14 slope changes|47-58/.test(audit),
+    'the threshold is documented against measured numbers');
+
+  /* the lamp: the scale is captured at the pivot, not recomputed per bar */
+  const cat = fs.readFileSync(path.join(ROOT, 'src', 'core', 'pine', 'builtins-catalog.js'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  ok(/var float gannSlope = na/.test(cat), 'the fan stores its slope in a var');
+  ok(/gannSlope := math\.sign/.test(cat), 'and assigns it only when a swing is accepted');
+  ok(/^slope = nz\(gannSlope, 0\)$/m.test(cat),
+    'the plotted slope is the stored one, not a live expression');
+}
+
 console.log('[7] a failing suite explains itself in the gate log');
 {
   /* ROUND354: CI failed audit_r303 with a bare "FAIL 82700ms" and NOTHING else.

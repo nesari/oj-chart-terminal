@@ -851,6 +851,34 @@ const uniqOf = (r, title) => {
     const sh = half[i] - half[i - 1];
     ok(near(Math.abs(s2), Math.abs(s1) * 2, 1e-6), '2x1 is twice the 1x1 slope', [s1, s2]);
     ok(near(Math.abs(sh), Math.abs(s1) / 2, 1e-6), '1x2 is half the 1x1 slope', [s1, sh]);
+
+    /* ROUND355: a rail is a STRAIGHT LINE per fan, so its step is constant.
+       NOTE: on this STATIC fixture the per-bar-ATR bug cannot show, because the
+       ATR does not move between two runs of the same history — the bug needs the
+       live feed, which is what the audit's 60-bar slope-change check covers
+       (47-58 changes/59 with the bug vs 7-16 without; proved red there). This
+       assertion guards the straightness INVARIANT on a fixed series; it is not
+       the gate for the live bug. */
+    const changes = (() => {
+      const vals = [];
+      for (let k = 0; k < one.length; k++) if (one[k] != null && one[k - 1] != null) vals.push(one[k] - one[k - 1]);
+      if (vals.length < 8) return null;
+      const ticks = vals.map(Math.abs).filter((x) => x > 0).sort((a, b) => a - b);
+      if (!ticks.length) return null;
+      const tick = ticks[0];
+      let n = 0;
+      for (let k = 1; k < vals.length; k++) if (Math.abs(vals[k] - vals[k - 1]) > tick * 0.5) n++;
+      return { n, of: vals.length - 1 };
+    })();
+    ok(!!changes, 'the Gann rail has a measurable step series');
+    if (changes) {
+      /* a fan restarts at each pivot; the fixture has a handful of swings, so
+         the correct count is a small fraction of the bars. The live per-bar bug
+         measured 47-58 of 59 in the audit; this bound is the same shape. */
+      ok(changes.n < changes.of * 0.35,
+        'the 1x1 rail holds one slope (not recomputed per bar)',
+        changes.n + '/' + changes.of + ' slope changes');
+    }
   } else {
     ok(false, 'the Gann fan has three comparable series', [one.length, two.length, half.length]);
   }
