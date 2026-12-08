@@ -135,10 +135,20 @@ def main():
                  `side` alone left `type` null on the row, which is exactly the
                  "unknown side" the trailing logic must refuse. */
               const r = await R.sendOrder({ symbol: sym, orderType: 0, volume: 0.10 });
-              return { ok: !!(r && (r.ok || r.ticket)), sym };
+              /* ROUND356: wait for the fill, not for 800ms. On a loaded runner the
+                 position lands after the sleep and positions() is empty, which is
+                 what put 'Cannot read properties of undefined (reading open)' in
+                 the CI log. Same fix as e2e_round323. */
+              const deadline = Date.now() + 8000;
+              let ps = [];
+              while (Date.now() < deadline) {
+                ps = R.positions() || [];
+                if (ps.some((x) => x.ticket === (r && r.ticket))) break;
+                await new Promise((rr) => setTimeout(rr, 50));
+              }
+              return { ok: !!(r && (r.ok || r.ticket)) && ps.length > 0, sym, n: ps.length };
             }""")
             check('a demo position opened', opened.get('ok') is True, opened)
-            page.wait_for_timeout(800)
             pos0 = page.evaluate("""() => {
               const A = window.__app;
               const ps = A.TradeRoute.positions() || [];

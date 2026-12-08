@@ -139,12 +139,27 @@ def main():
                 } catch (e) { return 0; }
               };
               let ink = 0;
-              for (let k = 0; k < 40; k++) {
+              /* ROUND356: wait for the PROFILE, then FORCE A REPAINT.
+                 The CI failure (ink=21) was not bad luck: the volume profile is a
+                 painter on `App.overlayMarkPainters`, and that list runs inside the
+                 chart's render loop. A quiet chart (no tick, no pan) is allowed to
+                 repaint at a low heartbeat, so sampling alone can read an empty
+                 canvas for seconds. `Manager.markChartActivity()` is the sanctioned
+                 "paint on the next frame" signal. */
+              let res = null;
+              for (let k = 0; k < 80; k++) {
+                res = VP.profileFor(pane);
+                if (res && res.prof && res.prof.n > 0) break;
+                await new Promise((r) => setTimeout(r, 100));
+              }
+              try { if (A.Manager && A.Manager.markChartActivity) A.Manager.markChartActivity(); } catch (e) {}
+              for (let k = 0; k < 80; k++) {
                 await new Promise((r) => setTimeout(r, 100));
                 ink = Math.max(ink, sampleInk());
                 if (ink > 50) break;
+                /* keep asking for a frame: a runner can starve the loop */
+                try { if (A.Manager && A.Manager.markChartActivity) A.Manager.markChartActivity(); } catch (e) {}
               }
-              const res = VP.profileFor(pane);
               /* the visible price range the chart is showing */
               let lo = Infinity, hi = -Infinity;
               for (const b of pane.bars) { if (b.low < lo) lo = b.low; if (b.high > hi) hi = b.high; }

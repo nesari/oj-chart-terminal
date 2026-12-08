@@ -39,6 +39,11 @@ SUITES = [
     'e2e_round320_trailing.py',
     'e2e_round321_oco.py',
     'e2e_round323_history_csv.py',
+    # ROUND356: the volume profile failed the tag run with ink=21 because the
+    # overlay painter only runs inside the chart's render loop, and a quiet chart
+    # may not paint for seconds. Added here so the "quiet chart" condition is
+    # exercised under load.
+    'e2e_round338_volume_profile.py',
 ]
 
 
