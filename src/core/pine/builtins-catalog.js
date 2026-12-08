@@ -1332,8 +1332,25 @@ if not na(pl) and lastDir != -1
 // A Gann 1x1 is ONE PRICE UNIT PER BAR. A literal 1.0 per bar is a vertical line
 // on EURUSD and a flat one on an index, so the unit is the chart's own ATR per
 // bar — the same shape, at a scale the instrument can show.
-unit = ta.atr(14) / 14
-slope = math.sign(p3 - p2) * unit
+//
+// ROUND355: the unit is captured ONCE per swing, not per bar.
+//
+// The original recomputed the slope every bar from the live ATR. Because the
+// slope was a per-bar expression rather than a stored value, every bar of the
+// rail was drawn with its OWN ATR: the tail was
+//   1.08486, 1.07969, 1.07953, ...
+// — a jump and then a straight run. The audit saw it as a ratio of 1.34
+// (2x1/1x1) instead of 2.0.
+//
+// A Gann fan is one anchor and one scale; both are fixed when the swing is
+// accepted. gannSlope is a var, so it keeps the value it had at the pivot.
+var float gannUnit = na
+var float gannSlope = na
+newSwing = (not na(ph) or not na(pl))
+if newSwing
+    gannUnit := ta.atr(14) / 14
+    gannSlope := math.sign(nz(p3 - p2, 0)) * nz(gannUnit, 0)
+slope = nz(gannSlope, 0)
 dx = bar_index - b3
 plot(p3 + slope * dx, "1x1", color = color.new(#2962ff, 0), linewidth = 2)
 plot(p3 + slope * 2 * dx, "2x1", color = color.new(#26a69a, 0), linewidth = 1)

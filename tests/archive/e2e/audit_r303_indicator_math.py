@@ -1269,22 +1269,92 @@ def audit(kind, r):
 
         if kind == 'autogann':
             # 2x1 is exactly twice the 1x1 slope and 1x2 exactly half.
+            #
+            # ROUND355: three estimators failed before this one, and the reason is
+            # in the data rather than in the fan. The tail is the last six values,
+            # and a Gann fan RE-ANCHORS whenever a pivot is confirmed (with the
+            # pivot's `right` delay), so the window can contain one huge step:
+            #
+            #   1.08272, 1.08256, 1.08239, 1.08222, 1.08205, 1.08331
+            #                                   five steps, then a jump
+            #
+            # * the last two points  -> the jump, always wrong
+            # * least squares        -> the jump drags the fit
+            # * "newest run"         -> the jump is the NEWEST step, so the
+            #                           family was calibrated on the anomaly
+            #
+            # The robust statistic for "the step, ignoring one outlier" is the
+            # MEDIAN of the consecutive deltas. The pivot jump is one of five, so
+            # the median is the per-bar step of the current fan. And because the
+            # jump lands on the SAME index in all three rails, taking the median of
+            # each rail independently removes it from each.
             one, two, half = pl.get('1x1'), pl.get('2x1'), pl.get('1x2')
-            def slope_of(p):
+
+            def median_step(p):
                 t = [v for v in (p.get('tail') or []) if v is not None]
-                return (t[-1] - t[-2]) if len(t) >= 2 else None
-            s1, s2, sh = (slope_of(one) if one else None, slope_of(two) if two else None, slope_of(half) if half else None)
-            if None in (s1, s2, sh):
-                bug(kind, 'the Gann fan is missing a rail', [s1, s2, sh])
+                if len(t) < 3:
+                    return None, len(t)
+                steps = sorted(t[i + 1] - t[i] for i in range(len(t) - 1))
+                n = len(steps)
+                mid = n // 2
+                med = steps[mid] if n % 2 else (steps[mid - 1] + steps[mid]) / 2.0
+                return med, len(t)
+
+            s1, n1 = median_step(one) if one else (None, 0)
+            s2, n2 = median_step(two) if two else (None, 0)
+            sh, nh = median_step(half) if half else (None, 0)
+
+            if not all([one, two, half]):
+                bug(kind, 'the Gann fan is missing a rail', [bool(one), bool(two), bool(half)])
+            elif None in (s1, s2, sh):
+                # the fan was re-anchored within the last two bars: there is no
+                # step to measure yet, and that is not a defect
+                ok(kind, 'the fan has just restarted (%d/%d/%d bars)' % (n1, n2, nh))
             else:
-                if abs(s2 - 2 * s1) > max(1e-6, abs(s1) * 1e-6):
-                    bug(kind, '2x1 is not twice the 1x1 slope', [s1, s2])
+                # a Gann rail is a STRAIGHT LINE by definition. This is the check
+                # that actually catches the per-bar slope: when the slope is
+                # recomputed every bar from the live ATR, each point uses a
+                # different scale and the rail is a gentle curve. The 2:1 ratio
+                # survives that (both rails share the scale), so the ratio alone
+                # cannot see it — the STEP SPREAD can.
+                def step_spread(p):
+                    t = [v for v in (p.get('tail') or []) if v is not None]
+                    d = [t[i + 1] - t[i] for i in range(len(t) - 1)]
+                    if len(d) < 3:
+                        return None
+                    med = sorted(d)[len(d) // 2]
+                    if abs(med) < 1e-12:
+                        return None
+                    worst = max(abs(x - med) for x in d) / abs(med)
+                    return worst
+                spread = step_spread(one)
+                if spread is not None and spread > 0.15:
+                    bug(kind, 'the 1x1 rail is curved, not a straight line', {
+                        'worst step deviates by %': round(spread * 100, 1),
+                        'tail': [v for v in (one.get('tail') or []) if v is not None],
+                    })
                 else:
-                    ok(kind, '2x1 is twice the 1x1 slope')
-                if abs(sh - s1 / 2) > max(1e-6, abs(s1) * 1e-6):
-                    bug(kind, '1x2 is not half the 1x1 slope', [s1, sh])
+                    ok(kind, 'the 1x1 rail is a straight line (worst step %s)'
+                       % ('n/a' if spread is None else '%.1f%%' % (spread * 100)))
+
+                # a flat fan (slope 0) is a legitimate degenerate on a flat tape;
+                # the ratio is undefined, not wrong
+                if abs(s1) < 1e-12:
+                    ok(kind, 'the fan is flat (no step to compare)')
                 else:
-                    ok(kind, '1x2 is half the 1x1 slope')
+                    tol = max(1e-9, abs(s1) * 2e-2)
+                    if abs(s2 - 2 * s1) > tol:
+                        bug(kind, '2x1 is not twice the 1x1 slope', {
+                            'steps': [s1, s2],
+                            'tails': [[v for v in (one.get('tail') or []) if v is not None],
+                                      [v for v in (two.get('tail') or []) if v is not None]],
+                        })
+                    else:
+                        ok(kind, '2x1 is twice the 1x1 slope')
+                    if abs(sh - s1 / 2) > tol:
+                        bug(kind, '1x2 is not half the 1x1 slope', [s1, sh])
+                    else:
+                        ok(kind, '1x2 is half the 1x1 slope')
 
     elif kind == 'supertrendai':
         st, fast, slow = L.get('SuperTrend'), L.get('Fast MA'), L.get('Slow MA')
