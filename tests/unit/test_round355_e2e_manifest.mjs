@@ -300,6 +300,27 @@ console.log('[8c] an unassigned macOS runner does not block the release');
   ok(/always\(\)/.test(c), 'and it is not skipped by upstream failure');
 }
 
+console.log('[8d] the macOS runner is not a blocker for the Windows/Linux gate');
+{
+  /* ROUND356: it already blocked a release (1.9.282) and then a green tag run
+     (1.9.283) with 'The job was not acquired by Runner of type hosted'. The fix
+     is a separate workflow, NOT continue-on-error - that would hide a real
+     macOS test failure, which is the exact opposite of this project's rule. */
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  ok(!/macos-latest/.test(ci), 'ci.yml does not run a macOS job');
+  ok(!/continue-on-error/.test(ci),
+    'and does not silence failures with continue-on-error');
+  const files = fs.readdirSync(path.join(ROOT, '.github', 'workflows'));
+  ok(files.includes('ci-macos.yml'), 'the macOS job has its own workflow');
+  const mac = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci-macos.yml'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  ok(/runs-on:\s*macos-latest/.test(mac), 'which targets macOS');
+  ok(/npm run verify/.test(mac), 'and runs the same full gate');
+  ok(!/continue-on-error/.test(mac),
+    'a real macOS failure is still a failed run');
+}
+
 console.log('[9] every STALE suite can still be identified and revived deliberately');
 {
   /* A stale suite must be a real file with a real entry point: it is a

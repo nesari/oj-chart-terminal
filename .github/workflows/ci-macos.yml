@@ -1,0 +1,58 @@
+name: CI (macOS)
+
+# ROUND356: the macOS smoke job used to be a sibling of Windows and Linux in
+# `ci.yml`. When GitHub has no arm64 runner it reports
+#   "The job was not acquired by Runner of type hosted"
+# and the whole CI run goes red while the code is green on the other two - it
+# already blocked a release (1.9.282). Moving it here keeps that infrastructure
+# signal visible in its own run without colouring the Windows/Linux gate that a
+# merge actually depends on. A REAL macOS failure still shows as a failed run.
+#
+# The Windows ci.yml still runs the full gate on every push; this workflow is the
+# third platform, not the primary gate.
+
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: macOS — full verify (native offscreen Electron smoke)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python dependencies
+        run: python -m pip install --disable-pip-version-check -r provider/requirements.txt
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Full gate
+        run: npm run verify
+
+      - name: Upload smoke screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshot-macos
+          path: docs/_smoke.png
+          if-no-files-found: ignore
