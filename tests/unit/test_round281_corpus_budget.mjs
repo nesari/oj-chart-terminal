@@ -235,14 +235,20 @@ console.log('\n[4] sanity: the counter is real, not a stub');
    how noisy the box is; a real history scan always can. */
 {
   const QUAD = '//@version=5\nindicator("Q")\nvar float acc = 0.0\nfor i = 0 to bar_index\n    acc += close * math.sin(i)\nplot(acc)\n';
-  /* linear in history, but heavy enough per bar to time: 30 fixed iterations */
-  const LIN = '//@version=5\nindicator("L")\nvar float acc = 0.0\nfor i = 0 to 30\n    acc += close * math.sin(i)\nplot(acc)\n';
+  /* ROUND355: the control must be HEAVY enough per bar to time. A 30-iteration
+     loop ran in ~5ms, and a 5ms sample on a shared runner is mostly scheduler
+     noise — macOS arm64 reported a LINEAR control at 2.62x, which is impossible
+     for linear work and proves the sample was noise, not a measurement. 400
+     constant iterations put each run in the tens of milliseconds, where the ratio
+     means something. */
+  const LIN = '//@version=5\nindicator("L")\nvar float acc = 0.0\nfor i = 0 to 400\n    acc += close * math.sin(i)\nplot(acc)\n';
   const N1 = 1000, N2 = 2000;
 
   /* interleave: for each pass, run both fixtures at both sizes, so a slow patch
-     of the machine hits all four equally */
+     of the machine hits all four equally. Keep the MINIMUM for each — the fastest
+     sample is the one least polluted by another process. */
   let q1 = Infinity, q2 = Infinity, l1 = Infinity, l2 = Infinity;
-  for (let p = 0; p < 4; p++) {
+  for (let p = 0; p < 7; p++) {
     q1 = Math.min(q1, measureMs(QUAD, N1, 1) ?? Infinity);
     l1 = Math.min(l1, measureMs(LIN, N1, 1) ?? Infinity);
     q2 = Math.min(q2, measureMs(QUAD, N2, 1) ?? Infinity);
@@ -262,10 +268,21 @@ console.log('\n[4] sanity: the counter is real, not a stub');
       /* The differential assertion: a quadratic scan must separate from a linear
          control of comparable weight. Linear doubles, quadratic quadruples, so
          a 1.5× multiplier keeps clear headroom below 4/2 while rejecting a
-         fixture that only moved like the control. */
-      ok(qr > linRatio * 1.5,
-        'the quadratic scan separates from a linear control on this machine',
-        qr.toFixed(2) + '× vs control ' + linRatio.toFixed(2) + '×');
+         fixture that only moved like the control.
+         ROUND355: the control is only trustworthy when BOTH its samples are above
+         the noise floor. When it is not (a tiny runner, a stalled sample), the
+         ratio measures the scheduler, and asserting on it turns the gate into a
+         coin flip — so the study is reported and the differential assertion is
+         skipped, exactly as the absolute assertion skips a short sample. */
+      const controlTimed = l1 >= 20 && l2 >= 20;
+      if (!controlTimed) {
+        ok(true, 'differential check skipped (control samples too short to time: '
+          + Math.round(l1) + '→' + Math.round(l2) + 'ms)');
+      } else {
+        ok(qr > linRatio * 1.5,
+          'the quadratic scan separates from a linear control on this machine',
+          qr.toFixed(2) + '× vs control ' + linRatio.toFixed(2) + '×');
+      }
     }
     /* the original absolute check, asserted when the sample is long enough for
        an absolute figure to mean anything */
