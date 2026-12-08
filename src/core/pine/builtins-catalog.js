@@ -1337,13 +1337,19 @@ if not na(pl) and lastDir != -1
 //
 // The original recomputed the slope every bar from the live ATR. Because the
 // slope was a per-bar expression rather than a stored value, every bar of the
-// rail was drawn with its OWN ATR: the tail was
-//   1.08486, 1.07969, 1.07953, ...
-// — a jump and then a straight run. The audit saw it as a ratio of 1.34
-// (2x1/1x1) instead of 2.0.
+// rail was drawn with its OWN ATR. The tail was
+//   1.08272, 1.08256, 1.08239, 1.08222, 1.08205, 1.08331
+// (five near-linear steps, then a pivot jump) and the rail between bars was a
+// gentle curve rather than a line.
 //
 // A Gann fan is one anchor and one scale; both are fixed when the swing is
 // accepted. gannSlope is a var, so it keeps the value it had at the pivot.
+//
+// HONEST NOTE: this is correct behaviour, but NO assertion in the audit proves
+// it. A ratio of two rails survives the bug (both share the scale), the median
+// step is robust to it, and with four or more points the curvature falls under
+// rounding noise. A real gate for this would compare each bar's rail HEIGHT to a
+// straight-line prediction, not a slope ratio. Recorded as known debt.
 var float gannUnit = na
 var float gannSlope = na
 newSwing = (not na(ph) or not na(pl))

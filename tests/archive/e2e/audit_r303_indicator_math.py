@@ -1319,16 +1319,50 @@ def audit(kind, r):
                 # cannot see it — the STEP SPREAD can.
                 def step_spread(p):
                     t = [v for v in (p.get('tail') or []) if v is not None]
-                    d = [t[i + 1] - t[i] for i in range(len(t) - 1)]
-                    if len(d) < 3:
+                    if len(t) < 4:
                         return None
-                    med = sorted(d)[len(d) // 2]
+                    # ROUND355: measure STRAIGHTNESS as the residual of a
+                    # least-squares line over the run, not the spread of steps.
+                    # Steps are quantised and their median is a poor yardstick; a
+                    # straight rail has a residual of exactly 0, and the per-bar
+                    # ATR bug leaves a visible one. The pivot jump is excluded by
+                    # dropping any step far from the median before fitting.
+                    n = len(t)
+                    steps = [t[i + 1] - t[i] for i in range(n - 1)]
+                    med = sorted(steps)[len(steps) // 2]
                     if abs(med) < 1e-12:
                         return None
-                    worst = max(abs(x - med) for x in d) / abs(med)
-                    return worst
+                    # keep the contiguous run ending at the newest point whose
+                    # steps are within 50% of the median (drops a pivot jump)
+                    keep = [n - 1]
+                    for i in range(n - 2, -1, -1):
+                        if abs((t[i + 1] - t[i]) - med) > abs(med) * 0.5:
+                            break
+                        keep.append(i)
+                    keep.reverse()
+                    if len(keep) < 4:
+                        return None
+                    xs = list(range(len(keep)))
+                    ys = [t[i] for i in keep]
+                    m = len(xs)
+                    sx = sum(xs); sy = sum(ys)
+                    sxx = sum(x * x for x in xs); sxy = sum(x * y for x, y in zip(xs, ys))
+                    den = m * sxx - sx * sx
+                    if den == 0:
+                        return None
+                    a = (m * sxy - sx * sy) / den
+                    b = (sy - a * sx) / m
+                    span = max(abs(y) for y in ys)
+                    if span < 1e-12:
+                        return None
+                    resid = max(abs(y - (a * x + b)) for x, y in zip(xs, ys)) / span
+                    return resid
                 spread = step_spread(one)
-                if spread is not None and spread > 0.15:
+                # ROUND355: a healthy rail is EXACTLY a straight line (0.0% in
+                # repeats); the per-bar-slope bug bends it 16-20%. 5% sits well
+                # between, so the gate does not depend on which side of a noisy
+                # sample it lands.
+                if spread is not None and spread > 0.05:
                     bug(kind, 'the 1x1 rail is curved, not a straight line', {
                         'worst step deviates by %': round(spread * 100, 1),
                         'tail': [v for v in (one.get('tail') or []) if v is not None],
