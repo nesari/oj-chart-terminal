@@ -2257,18 +2257,9 @@ body.theme-light .pn-kw { color: #1e53e5; }
 .pine-eye-btn.off { opacity: 0.45; }
 .pine-eye-btn svg { width: 16px; height: 16px; }
 .pine-style-empty { color: var(--text-dim, #787b86); font-size: 12px; padding: 8px 2px; }
-.pine-def-row { margin-top: 10px; }
-.pine-def-menu {
-  position: fixed; z-index: 10050; min-width: 200px; padding: 4px;
-  background: var(--panel-bg, #1e222d); border: 1px solid var(--border2, #363a45);
-  border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
-}
-.pine-def-item {
-  display: block; width: 100%; text-align: left; border: 0; background: transparent;
-  color: var(--text, #d1d4dc); font-size: 12px; font-family: inherit; cursor: pointer;
-  padding: 7px 10px; border-radius: 4px;
-}
-.pine-def-item:hover { background: var(--panel2); }
+/* ROUND358: the footer's standalone Defaults menu is gone. It was positioned
+   from a hidden button's zero rect and landed in the screen corner; every verb
+   now lives in the anchored .ind-tpl-menu below. */
 
 /* ===== CSP hardening (round 81): utility classes replacing inline style="" ===== */
 .u-invisible { visibility: hidden; }
@@ -2422,9 +2413,11 @@ body.theme-light .pn-kw { color: #1e53e5; }
 .sc-hint.sc-ok { color: var(--green); }
 
 /* ---------- indicator templates (ROUND308 / roadmap P0-04) ----------
-   Save as… / Default / Apply template ▾, sitting above the dialog's action
-   bar. The Apply menu is a popup so a long template list scrolls instead of
-   pushing the Ok/Cancel row off the dialog. */
+   ROUND358: ONE "Defaults ▾" button in the dialog, and its menu holds every verb
+   (reset / save as default / save as template / apply / rename / delete). The
+   menu is an absolutely positioned CHILD of a `position:relative` holder, so it
+   opens at the button with no JS coordinates — the old menu was measured from a
+   `display:none` button (all zeros) and stuck to the screen's top-left corner. */
 .ind-tpl {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   border-top: 1px solid var(--border); margin-top: 10px; padding-top: 9px;
@@ -2433,20 +2426,46 @@ body.theme-light .pn-kw { color: #1e53e5; }
 .ind-tpl-holder { position: relative; }
 .ind-tpl-caret { font-size: 9px; opacity: .7; margin-left: 2px; }
 .ind-tpl-menu {
-  position: absolute; left: 0; bottom: calc(100% + 4px);
-  min-width: 190px; max-height: 250px; overflow-y: auto; z-index: 1200;
+  position: absolute; left: 0; right: auto; bottom: calc(100% + 4px); top: auto;
+  width: 264px; max-height: 280px; overflow-y: auto; z-index: 1200;
 }
 .ind-tpl-menu.hidden { display: none; }
+.ind-tpl-menu .pu-item .ic { display: inline-flex; width: 17px; color: var(--text-dim); }
 .ind-tpl-row { display: flex; align-items: center; gap: 2px; }
-.ind-tpl-row .ind-tpl-pick { flex: 1 1 auto; }
+.ind-tpl-row .ind-tpl-pick { flex: 1 1 auto; min-width: 0; }
+.ind-tpl-row .ind-tpl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ind-tpl-ren, .ind-tpl-del {
   background: transparent; border: 0; color: var(--text-dim); cursor: pointer;
-  padding: 4px; display: flex; border-radius: 4px;
+  padding: 4px; display: flex; border-radius: 4px; flex: 0 0 auto;
 }
 .ind-tpl-ren:hover, .ind-tpl-del:hover { color: var(--text); background: var(--panel2); }
 .ind-tpl-ren svg, .ind-tpl-del svg { width: 14px; height: 14px; }
-/* ROUND357: the "clear every template" row sits at the bottom of the Apply menu,
-   separated from the per-template rows so it cannot be hit by accident. */
+/* inline naming: no second dialog, so the field and its buttons live in the menu */
+.ind-tpl-form { display: flex; align-items: center; gap: 4px; padding: 4px 4px 6px; }
+.ind-tpl-input {
+  flex: 1 1 auto; min-width: 0; background: var(--panel2); color: var(--text);
+  border: 1px solid var(--border2, #363a45); border-radius: 4px; padding: 5px 7px;
+  font-size: 12px; font-family: inherit;
+}
+.ind-tpl-rename { flex: 1 1 auto; }
+.ind-tpl-form-btn {
+  border: 0; border-radius: 4px; padding: 5px 9px; font-size: 11px; cursor: pointer;
+  font-family: inherit; background: var(--panel2); color: var(--text);
+}
+.ind-tpl-form-ok { background: var(--blue, #2962ff); color: #fff; }
+.ind-tpl-form.hidden, .ind-tpl-sep.hidden, .ind-tpl-title.hidden, .ind-tpl-foot.hidden, .ind-tpl-form-btn.hidden { display: none; }
+/* inline delete confirm — a native confirm()/dialog is exactly the extra popup
+   the user asked us to stop opening */
+.ind-tpl-confirm { display: flex; align-items: center; gap: 4px; padding: 4px 6px; }
+.ind-tpl-ask { flex: 1 1 auto; font-size: 11px; color: var(--text-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ind-tpl-yes, .ind-tpl-no {
+  border: 0; border-radius: 4px; padding: 4px 8px; font-size: 11px; cursor: pointer;
+  font-family: inherit;
+}
+.ind-tpl-yes { background: var(--red, #f23645); color: #fff; }
+.ind-tpl-no { background: var(--panel2); color: var(--text); }
+/* the "clear every template" row sits at the bottom, away from the per-row
+   buttons, so it cannot be hit by accident */
 .ind-tpl-foot { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .ind-tpl-clear {
   width: 100%; text-align: left; background: none; border: 0; cursor: pointer;

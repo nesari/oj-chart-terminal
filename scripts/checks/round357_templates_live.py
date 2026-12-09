@@ -1,10 +1,13 @@
-"""Live acceptance for ROUND357 — the indicator-template row and Save-as.
+"""Live acceptance for ROUND358 — the indicator Defaults menu.
 
-Two reported faults, both checked through the real dialog:
-  A. 'Save as…' did nothing: it called window.prompt(), which Electron does not
-     implement, so it logged 'prompt() is not supported.' and returned null.
-  B. the row showed TWO reset buttons ('Default' and 'Defaults'), one of them
-     nested in a menu, which read as a duplicate feature.
+ROUND357 fixed the duplicate reset buttons and the window.prompt() call. The user
+then reported the follow-up:
+  A. the "Defaults" menu opened in the TOP-LEFT CORNER of the screen instead of at
+     its button (it was measured from a `display:none` button, so rect = 0,0);
+  B. Save-as / rename / delete should live in that same menu, with no extra popup.
+
+This script drives the real dialog in a real browser and checks both, plus the
+single-reset-control invariant from ROUND357.
 
 Run: python scripts/checks/round357_templates_live.py
 """
@@ -27,7 +30,10 @@ FAILS = []
 
 
 def check(name, cond, extra=''):
-    print(('  ok  ' if cond else '  FAIL ') + name + (('  ' + str(extra)) if (not cond and extra != '') else ''))
+    # The dialog's button label carries a glyph (U+25BE); a Windows console is
+    # cp1252 and would raise mid-run, hiding the real result.
+    msg = ('  ok  ' if cond else '  FAIL ') + name + (('  ' + str(extra)) if (not cond and extra != '') else '')
+    print(msg.encode('ascii', 'backslashreplace').decode('ascii'))
     if not cond:
         FAILS.append(name)
 
@@ -98,40 +104,63 @@ def main():
             check('the settings dialog opened', opened.get('open') is True, opened)
             settle(page, "() => !!document.querySelector('.dialog-backdrop:not(.hidden) .ind-tpl')", 8000)
 
-            print('  -- B: exactly one reset button, and it is the template row one --')
+            print('  -- A: one Defaults control, and the menu anchors to it --')
             btns = page.evaluate("""() => {
               const dlg = document.querySelector('.dialog-backdrop:not(.hidden)');
+              if (!dlg) return { error: 'no dialog' };
               const visible = (b) => b && b.offsetParent !== null && !b.classList.contains('hidden');
-              const all = [...(dlg ? dlg.querySelectorAll('button') : [])];
-              const reset = all.filter((b) => /^defaults?$/i.test((b.textContent || '').trim()));
+              const all = [...dlg.querySelectorAll('button')];
+              const reset = all.filter((b) => /^defaults/i.test((b.textContent || '').trim()));
+              const btn = dlg.querySelector('.ind-tpl-open');
+              if (!btn) return { error: 'no menu button' };
+              btn.click();
+              const menu = dlg.querySelector('.ind-tpl-menu');
+              if (!menu) return { error: 'no menu' };
+              const br = btn.getBoundingClientRect();
+              const mr = menu.getBoundingClientRect();
               return {
                 resetVisible: reset.filter(visible).map((b) => b.textContent.trim()),
-                hasSaveAs: all.some((b) => visible(b) && /save as/i.test(b.textContent || '')),
+                bareDefaults: !!dlg.querySelector('.ist-defaults'),
+                open: !menu.classList.contains('hidden') && getComputedStyle(menu).display !== 'none',
+                atCorner: mr.left <= 2 && mr.top <= 2,
+                dx: Math.abs(mr.left - br.left),
+                dy: Math.abs((mr.top + mr.height) - br.top),
               };
             }""")
-            check('Save as… is present', btns.get('hasSaveAs') is True, btns)
-            check('exactly ONE visible reset button', len(btns.get('resetVisible') or []) == 1, btns)
-            check('and it is labelled "Default" (not "Defaults")',
-                  (btns.get('resetVisible') or [''])[0] == 'Default', btns)
+            check('no bare Defaults button is rendered', btns.get('bareDefaults') is False, btns)
+            check('exactly ONE visible Defaults control', len(btns.get('resetVisible') or []) == 1, btns)
+            check('the menu really opened', btns.get('open') is True, btns)
+            check('the menu is NOT in the screen corner', btns.get('atCorner') is False, btns)
+            check('its rect is anchored to the button',
+                  btns.get('dx') is not None and btns.get('dy') is not None and
+                  abs(btns['dx']) <= 24 and abs(btns['dy']) <= 24, btns)
 
-            print('  -- A: Save as… opens the in-app prompt, not window.prompt --')
-            save = page.evaluate("""async () => {
+            print('  -- A: Save-as names inline, with no extra dialog --')
+            form = page.evaluate("""() => {
               const dlg = document.querySelector('.dialog-backdrop:not(.hidden)');
-              const b = [...dlg.querySelectorAll('button')].find((x) => /save as/i.test(x.textContent || ''));
-              b.click();
-              await new Promise((r) => setTimeout(r, 300));
-              const pdlg = document.querySelector('.u-prompt-dlg');
-              return { promptShown: !!pdlg, input: !!document.querySelector('.u-prompt-input') };
+              const m = dlg.querySelector('.ind-tpl-menu');
+              if (m.classList.contains('hidden')) dlg.querySelector('.ind-tpl-open').click();
+              const s = dlg.querySelector('.ind-tpl-save');
+              if (s) s.click();
+              const f = dlg.querySelector('.ind-tpl-form');
+              return {
+                formOpen: !!f && !f.classList.contains('hidden'),
+                hasInput: !!(f && f.querySelector('.ind-tpl-input')),
+                dialogs: document.querySelectorAll('#popup-layer .dialog').length,
+                promptLayer: !!document.querySelector('.u-prompt-dlg'),
+              };
             }""")
-            check('clicking Save as… opens the prompt dialog', save.get('promptShown') is True, save)
-            check('the prompt has a text input', save.get('input') is True, save)
+            check('the inline name field opened', form.get('formOpen') is True and form.get('hasInput') is True, form)
+            check('no extra dialog opened', form.get('dialogs') == 1, form)
+            check('no prompt layer was used', form.get('promptLayer') is False, form)
 
-            print('  -- typing a name and OK really saves a template --')
+            print('  -- typing a name really saves a template --')
             saved = page.evaluate("""async () => {
-              const inp = document.querySelector('.u-prompt-input');
-              inp.value = 'Round357 test';
-              document.querySelector('.u-prompt-ok').click();
-              await new Promise((r) => setTimeout(r, 500));
+              const dlg = document.querySelector('.dialog-backdrop:not(.hidden)');
+              const inp = dlg.querySelector('.ind-tpl-input');
+              inp.value = 'Round358 test';
+              dlg.querySelector('.ind-tpl-form-ok').click();
+              await new Promise((r) => setTimeout(r, 300));
               const A = window.__app;
               const inst = (A.App.activePane.pineScripts || []).slice(-1)[0];
               const type = inst && (inst.scriptId || inst.type);
@@ -139,16 +168,18 @@ def main():
                  IndTemplates — read the same localStorage key the module writes */
               let all = {};
               try { all = JSON.parse(localStorage.getItem('mt5_ind_tpl') || '{}'); } catch (e) {}
-              const list = (all[type] || []);
-              const dlg = document.querySelector('.dialog-backdrop:not(.hidden)');
               return {
                 type,
-                names: list.map((t) => t.name),
-                applyBtn: !!(dlg && [...dlg.querySelectorAll('button')].some((b) => /apply template/i.test(b.textContent || ''))),
+                names: (all[type] || []).map((t) => t.name),
+                settingsAlive: !!document.querySelector('.ind-settings'),
+                picks: dlg.querySelectorAll('.ind-tpl-pick').length,
+                dialogs: document.querySelectorAll('#popup-layer .dialog').length,
               };
             }""")
-            check('the template was saved', 'Round357 test' in (saved.get('names') or []), saved)
-            check('Apply template appears now that one exists', saved.get('applyBtn') is True, saved)
+            check('the template was saved', 'Round358 test' in (saved.get('names') or []), saved)
+            check('it appears in the same menu', (saved.get('picks') or 0) >= 1, saved)
+            check('the settings dialog survived the save', saved.get('settingsAlive') is True, saved)
+            check('still no extra dialog', saved.get('dialogs') == 1, saved)
 
             check('no "prompt() is not supported" console error', not any('prompt() is not supported' in e for e in errs), errs[:3])
 
@@ -163,9 +194,9 @@ def main():
 
     print()
     if FAILS:
-        print('ROUND357 templates (live): %d FAILED — %s' % (len(FAILS), ', '.join(FAILS)))
+        print('ROUND358 templates (live): %d FAILED — %s' % (len(FAILS), ', '.join(FAILS)))
         return 1
-    print('ROUND357 templates (live): all green')
+    print('ROUND358 templates (live): all green')
     return 0
 
 

@@ -59,10 +59,14 @@ TABS_JS = """() => {
   const styleRows = document.querySelectorAll('.pine-style-row').length;
   const visRows = document.querySelectorAll('.pine-vis .pine-inp').length;
   const tfRow = !!document.querySelector('.pine-tf-row');
-  const defBtn = !!document.querySelector('.ist-defaults');
+  const defBtn = !!document.querySelector('.ind-tpl-open');
+  /* ROUND358: the row sits ABOVE the action bar (Remove / Ok), not between them */
+  const rowEl = document.querySelector('.ind-tpl');
+  const actEl = document.querySelector('.ind-settings .dlg-actions');
+  const rowAboveActions = !!(rowEl && actEl && (rowEl.compareDocumentPosition(actEl) & Node.DOCUMENT_POSITION_FOLLOWING));
   const initHidden = getComputedStyle(document.querySelector('.pine-style')).display === 'none'
     && getComputedStyle(document.querySelector('.pine-vis')).display === 'none';
-  return { tabs, styleRows, visRows, tfRow, defBtn, initHidden };
+  return { tabs, styleRows, visRows, tfRow, defBtn, rowAboveActions, initHidden };
 }"""
 
 EYE_OFF_JS = """() => {
@@ -161,9 +165,9 @@ RESET_JS = """() => {
   visBox.checked = false;
   visBox.dispatchEvent(new Event('change', { bubbles: true }));
   q('.pine-style-row .pine-eye-btn').click();
-  // Defaults -> Reset (first menu item)
-  q('.ist-defaults').click();
-  qa('.pine-def-item')[0].click();
+  // Templates -> Defaults menu -> Reset (ROUND358: one menu holds every verb)
+  q('.ind-tpl-open').click();
+  q('.ind-tpl-reset').click();
   // read back with fresh queries (Reset re-rendered every body)
   const atrAfter = findInp('ATR Period').querySelector('input').value;
   const visAfter = q('.pine-vis input[type=checkbox]').checked;
@@ -294,7 +298,9 @@ def main():
             check('style rows cover plots+shapes+fills', t['styleRows'] >= 7, t['styleRows'])
             check('visibility rows cover TF ladder', t['visRows'] >= 15, t['visRows'])
             check('timeframe row present', t['tfRow'] is True, t['tfRow'])
-            check('defaults pinned next to remove', t['defBtn'] is True, t['defBtn'])
+            check('the Defaults menu button is in the dialog', t['defBtn'] is True, t['defBtn'])
+            check('the template row sits above the action bar', t['rowAboveActions'] is True,
+                  t['rowAboveActions'])
             check('style/vis bodies hidden on open (CSP-safe)', t['initHidden'] is True, t['initHidden'])
             nrows = page.evaluate(EYE_OFF_JS)
             page.wait_for_timeout(2500)

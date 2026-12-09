@@ -67,7 +67,6 @@ function openSettingsDialog(pane, inst, hooks) {
       <div class="ist-body pine-vis hidden"></div>
       <div class="dlg-actions">
         <button class="dlg-btn dlg-ghost ist-remove">Remove</button>
-        <button class="dlg-btn dlg-ghost ist-defaults">Defaults</button>
         <span class="dlg-spacer"></span>
         <button class="dlg-btn dlg-primary ist-ok">Ok</button>
       </div>`;
@@ -750,51 +749,29 @@ function openSettingsDialog(pane, inst, hooks) {
       mkCheck('Inputs in status line', () => styleVals.statusInputs !== false, (v) => { styleVals.statusInputs = v; });
     };
     renderStyleTab();
-    /* Defaults menu (TV footer, pinned next to Remove so it is clickable
-       from every tab): reset + save-as-default */
-    {
-      const defBtn = dlg.querySelector('.ist-defaults');
-      defBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        document.querySelectorAll('.pine-def-menu').forEach((m) => m.remove());
-        const menu = U.el('div', 'pine-def-menu');
-        const item = (label, fn) => {
-          const b = U.el('button', 'pine-def-item', menu);
-          b.type = 'button'; b.textContent = label;
-          b.addEventListener('click', (ev) => { ev.stopPropagation(); menu.remove(); fn(); });
-        };
-        item('Reset to script defaults', () => {
-          /* ROUND145 (user report: Reset left edited settings in place) —
-             TV resets the WHOLE dialog: style -> saved default if one was
-             stored, else factory; inputs -> script defvals (showDefaults);
-             visibility -> all on; timeframe -> Chart. Bodies re-render. */
-          const saved = loadDefaultStyle(inst.scriptId);
-          /* factory-fresh (NOT merged with the instance style) */
-          styleVals = saved ? JSON.parse(JSON.stringify(saved)) : { plots: {}, shapes: {}, fills: {}, candles: {}, hlines: {}, objects: {}, precision: 'default', priceLabels: true, statusValues: true, statusInputs: true };
-          for (const k of ['plots', 'shapes', 'fills', 'candles', 'hlines', 'objects']) if (!styleVals[k] || typeof styleVals[k] !== 'object') styleVals[k] = {};
-          showDefaults = true;
-          visVals = {};
-          tfPick = '';
-          if (tfSel) tfSel.value = '';
-          if (isStratDlg && propsBody) { propsVals = factoryProps(); renderPropsTab(); }
-          renderInputsTab();
-          renderStyleTab();
-          renderVisTab();
-        });
-        item('Save current as default', () => saveDefaultStyle(inst.scriptId, styleVals));
-        dlg.appendChild(menu);
-        const r = defBtn.getBoundingClientRect();
-        menu.style.left = Math.min(r.left, window.innerWidth - 220) + 'px';
-        menu.style.top = Math.max(8, r.top - menu.offsetHeight - 6) + 'px';
-        setTimeout(() => {
-          const outside = (ev) => {
-            if (!menu.isConnected) { document.removeEventListener('mousedown', outside, true); return; }
-            if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('mousedown', outside, true); }
-          };
-          document.addEventListener('mousedown', outside, true);
-        }, 0);
-      });
-    }
+    /* ROUND358: the footer no longer has its own "Defaults" button (the template
+       row owned a second reset, and the user reported the duplicate). ONE menu in
+       the template row now holds reset / save-as-default / save-as-template /
+       apply / rename / delete. Reset is a function so the row can call the very
+       same code path the old button used. */
+    const resetAll = () => {
+      /* ROUND145 (user report: Reset left edited settings in place) —
+         TV resets the WHOLE dialog: style -> saved default if one was
+         stored, else factory; inputs -> script defvals (showDefaults);
+         visibility -> all on; timeframe -> Chart. Bodies re-render. */
+      const saved = loadDefaultStyle(inst.scriptId);
+      /* factory-fresh (NOT merged with the instance style) */
+      styleVals = saved ? JSON.parse(JSON.stringify(saved)) : { plots: {}, shapes: {}, fills: {}, candles: {}, hlines: {}, objects: {}, precision: 'default', priceLabels: true, statusValues: true, statusInputs: true };
+      for (const k of ['plots', 'shapes', 'fills', 'candles', 'hlines', 'objects']) if (!styleVals[k] || typeof styleVals[k] !== 'object') styleVals[k] = {};
+      showDefaults = true;
+      visVals = {};
+      tfPick = '';
+      if (tfSel) tfSel.value = '';
+      if (isStratDlg && propsBody) { propsVals = factoryProps(); renderPropsTab(); }
+      renderInputsTab();
+      renderStyleTab();
+      renderVisTab();
+    };
 
     /* ------------------------------------------------------------------ */
     /* ROUND143 - TV Visibility tab: per-interval eyes (chart TFs). Stored */
@@ -881,11 +858,8 @@ function openSettingsDialog(pane, inst, hooks) {
           renderInputsTab();
           renderStyleTab();
         },
-        onDefault: () => {
-          /* reuse the existing Defaults action so there is ONE reset behaviour */
-          const d = dlg.querySelector('.ist-defaults');
-          if (d) d.click();
-        },
+        onReset: () => resetAll(),
+        onSaveDefault: () => saveDefaultStyle(inst.scriptId, styleVals),
         toast: (msg, kind) => {
           /* `UI` is not imported here (this module must not close an import
              cycle with drawing/ui.js) — the sanctioned path is the app facade,
@@ -898,16 +872,9 @@ function openSettingsDialog(pane, inst, hooks) {
       });
       if (dlgActions && tplRow) dlg.insertBefore(tplRow, dlgActions);
       else if (tplRow) dlg.appendChild(tplRow);
-      /* ROUND357: the dialog's own `Defaults` button and the template row's
-         `Default` do the same thing, so the buttons appeared twice — the exact
-         "two Default buttons" the user reported. The template row's Default is
-         the one that stays (it is grouped with Save/Apply); the bare one is
-         hidden while the row exists. Its click handler stays registered so any
-         other caller that reaches it still works. */
-      if (tplRow) {
-        const ownDefaults = dlg.querySelector('.ist-defaults');
-        if (ownDefaults) ownDefaults.classList.add('hidden');
-      }
+      /* ROUND358: the dialog's separate "Defaults" button is GONE (not merely
+         hidden): everything it did lives in the row's single menu, so there is
+         exactly one control and no handler to reach by clicking a hidden node. */
     } catch (e) { Log.warn('chart', 'template row failed to build', e) }
 
     dlg.querySelector('.ist-ok').addEventListener('click', () => {

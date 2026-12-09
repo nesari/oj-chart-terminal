@@ -9,12 +9,14 @@
  *
  *   - a template is PER TYPE, not per instance. "My RSI" applies to every future
  *     RSI on every chart; it is a preset for the tool, not a saved object.
- *   - three verbs in the dialog: **Save as…**, **Apply template ▾**, **Default**.
- *     Save is available always; Apply is available only when the type has at
- *     least one template (otherwise it is a dead menu); Default resets the
- *     control values to the script's factory defaults.
- *   - renaming and deleting live in the Apply menu, next to the entries they act
- *     on — a separate "manage templates" screen is one screen too many.
+ *   - ONE menu button ("Defaults ▾") holds every verb: reset the controls, save
+ *     them as this script's default, save them as a template, apply a template,
+ *     rename it, delete it. ROUND358: this used to be three buttons plus a
+ *     dialog's own hidden "Defaults" button, and the user reported both the
+ *     duplication and a menu that opened in the top-left corner of the screen.
+ *   - nothing in the menu opens another popup: naming and renaming are inline
+ *     inputs, and deleting is an inline confirm. A settings dialog that stacks
+ *     dialogs on itself is how the two-prompt-layer bug happened.
  *
  * Storage: `mt5_ind_tpl = { [type]: [{ name, inputs, style }] }` — the same shape
  * as the drawing templates, so a reader who knows one knows the other.
@@ -105,161 +107,283 @@ function deepCopy(v) {
 /* ---------- the dialog controls ---------- */
 
 /**
- * Build the Save-as / Apply-template / Default row.
+ * Build the single "Defaults ▾" control and its menu.
  *
  * `ctx` is:
- *   { type, actions, onApply(snapshot), onDefault(), toast(msg, kind) }
- * where `snapshot()` (inside `actions`) returns `{ inputs, style }` of the
- * CURRENT dialog state — so Save captures exactly what is on screen, not what
- * was persisted last time.
+ *   { type, snapshot(), onApply(snap), onReset(), onSaveDefault(), toast(msg, kind) }
+ * where `snapshot()` returns `{ inputs, style }` of the CURRENT dialog state —
+ * so Save captures exactly what is on screen, not what was persisted last time.
  *
- * Returns the container element (the caller appends it to the actions bar).
+ * Returns the container element (the caller appends it to the dialog).
  */
 export function buildTemplateRow(ctx) {
   const wrap = U.el('div', 'ind-tpl');
   const type = String(ctx.type || '');
+  const notify = (msg, kind) => { if (ctx.toast) ctx.toast(msg, kind); };
 
-  const btn = (label, cls, title) => {
-    const b = U.el('button', 'dlg-btn dlg-ghost ' + (cls || ''), wrap);
+  /* The holder is `position: relative` in CSS and the menu is an absolutely
+     positioned child, so the menu opens AT the button with no coordinate math.
+     ROUND358: the old menu was appended to the dialog and positioned from
+     `getBoundingClientRect()` of a button that was `display:none` (the row had
+     hidden it), so every rect was 0 and the menu landed in the top-left corner. */
+  const holder = U.el('div', 'ind-tpl-holder', wrap);
+  const open = U.el('button', 'dlg-btn dlg-ghost ind-tpl-open', holder);
+  open.type = 'button';
+  open.title = 'Templates and defaults for this indicator type';
+  open.setAttribute('aria-haspopup', 'menu');
+  open.setAttribute('aria-expanded', 'false');
+  open.innerHTML = 'Defaults <span class="ind-tpl-caret">\u25BE</span>';
+
+  const menu = U.el('div', 'popup ind-tpl-menu hidden', holder);
+  menu.setAttribute('role', 'menu');
+
+  const item = (html, cls) => {
+    const b = U.el('button', 'pu-item ' + (cls || ''), menu);
     b.type = 'button';
-    b.textContent = label;
-    if (title) b.title = title;
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = html;
     return b;
   };
 
-  /* Save as… — always available; this is how a type gets its first template. */
-  const saveBtn = btn('Save as…', 'ind-tpl-save', 'Save the current settings as a template for this indicator type');
-  saveBtn.addEventListener('click', () => {
-    /* ROUND357: window.prompt() does not exist in Electron's renderer — it
-       returns null and logs "prompt() is not supported." (seen in the user's
-       diagnostics log), so "Save as…" did nothing at all. U.promptDialog is the
-       project's own replacement and resolves the same contract. */
-    U.promptDialog('Template name for ' + type + ':',
-      (IndTemplates.list(type)[0] || {}).name || 'My ' + type).then((name) => {
-      if (name == null) return;
-      const n = String(name).trim();
-      if (!n) return;
-      if (IndTemplates.list(type).length >= MAX_PER_TYPE) {
-        ctx.toast('Template limit reached for ' + type, 'err');
-        return;
-      }
-      const snap = ctx.snapshot ? ctx.snapshot() : {};
-      if (IndTemplates.save(type, n, snap)) {
-        ctx.toast('Template saved: ' + n, 'ok');
-        renderApply();
-      } else {
-        ctx.toast('Could not save that template', 'err');
-      }
-    });
+  /* --- reset / default / save-as-template: always present --- */
+  const reset = item(`<span class="ic">${icon('undo')}</span><span>Reset to script defaults</span>`, 'ind-tpl-reset');
+  reset.addEventListener('click', () => {
+    close();
+    if (ctx.onReset) ctx.onReset();
   });
 
-  /* Default — factory values, applied through the caller's own reset so the
-     controls and the engine stay in step.
-     ROUND357: this is the ONLY reset of the control values. The dialog's own
-     `ist-defaults` button is hidden while this row is present, so the two
-     "Default(s)" buttons the user saw are now one. */
-  const defBtn = btn('Default', 'ind-tpl-default', 'Reset these controls to the script defaults');
-  defBtn.addEventListener('click', () => {
-    if (ctx.onDefault) ctx.onDefault();
+  const saveDefault = item(`<span class="ic">${icon('save')}</span><span>Save current as default</span>`, 'ind-tpl-savedef');
+  saveDefault.addEventListener('click', () => {
+    close();
+    if (ctx.onSaveDefault) ctx.onSaveDefault();
   });
 
-  /* Apply template ▾ — only rendered when the type HAS templates. A permanently
-     empty menu is worse than no menu.
-     ROUND357: ordering. Save / Apply / Default. Apply used to be appended at
-     the END of the row on every render, so the buttons reshuffled each time a
-     template was saved; it is now inserted before Default so the row reads in
-     the order a user acts. */
-  function renderApply() {
-    const old = wrap.querySelector('.ind-tpl-apply');
-    if (old) old.remove();
-    const list = IndTemplates.list(type);
-    if (!list.length) return;
+  /* Save the CURRENT values as a named template. The name is typed inline: the
+     user asked for no extra popup, and an inline field is also what removed the
+     nested-dialog failure mode. */
+  const saveItem = item(`<span class="ic">${icon('save')}</span><span>Save current settings as template…</span>`, 'ind-tpl-save');
+  const form = U.el('div', 'ind-tpl-form hidden', menu);
+  const input = U.el('input', 'ind-tpl-input', form);
+  input.type = 'text';
+  input.placeholder = 'Template name';
+  input.maxLength = 60;
+  const formOk = U.el('button', 'ind-tpl-form-btn ind-tpl-form-ok', form);
+  formOk.type = 'button';
+  formOk.textContent = 'Save';
+  const formNo = U.el('button', 'ind-tpl-form-btn ind-tpl-form-no', form);
+  formNo.type = 'button';
+  formNo.textContent = 'Cancel';
 
-    const holder = U.el('div', 'ind-tpl-holder', wrap);
-    holder.classList.add('ind-tpl-apply');
-    if (defBtn && defBtn.parentNode === wrap) wrap.insertBefore(holder, defBtn);
-    const ab = U.el('button', 'dlg-btn dlg-ghost ind-tpl-apply-btn', holder);
-    ab.type = 'button';
-    ab.innerHTML = 'Apply template <span class="ind-tpl-caret">\u25BE</span>';
+  saveItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    form.classList.remove('hidden');
+    input.value = (IndTemplates.list(type)[0] || {}).name || ('My ' + type);
+    try { input.focus(); input.select(); } catch (err) {}
+  });
+  formNo.addEventListener('click', (e) => { e.stopPropagation(); hideForm(); });
+  formOk.addEventListener('click', (e) => { e.stopPropagation(); commitSave(); });
+  input.addEventListener('keydown', (e) => {
+    /* The dialog closes itself on Escape at document level; the menu owns the
+       key while it is open, so a name can be abandoned without closing the
+       settings dialog. */
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); commitSave(); }
+    else if (e.key === 'Escape') { e.preventDefault(); hideForm(); }
+  });
 
-    const menu = U.el('div', 'popup ind-tpl-menu hidden', holder);
-    ab.addEventListener('click', (e) => {
-      e.stopPropagation();
-      menu.classList.toggle('hidden');
-      if (!menu.classList.contains('hidden')) fillMenu();
-    });
-    /* one document listener per menu would leak; the menu closes on its own
-       click-away handler that unregisters itself */
-    const away = (ev) => {
-      if (!holder.contains(ev.target)) {
-        menu.classList.add('hidden');
-        document.removeEventListener('mousedown', away, true);
-      }
-    };
-    document.addEventListener('mousedown', away, true);
+  function hideForm() {
+    form.classList.add('hidden');
+    input.value = '';
+  }
 
-    function fillMenu() {
-      U.clear(menu);
-      for (const tpl of list) {
-        const row = U.el('div', 'ind-tpl-row', menu);
-        const pick = U.el('button', 'pu-item ind-tpl-pick', row);
-        pick.type = 'button';
-        pick.innerHTML = `<span class="ic">${icon('save')}</span><span>${U.esc(tpl.name)}</span>`;
-        pick.addEventListener('click', () => {
-          menu.classList.add('hidden');
-          if (ctx.onApply) ctx.onApply(deepCopy({ inputs: tpl.inputs, style: tpl.style }));
-        });
-        const rn = U.el('button', 'pu-star ind-tpl-ren', row);
-        rn.type = 'button';
-        rn.innerHTML = icon('pencil');
-        rn.title = 'Rename';
-        rn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          U.promptDialog('Rename template:', tpl.name).then((to) => {
-            if (to == null) return;
-            if (IndTemplates.rename(type, tpl.name, to)) {
-              ctx.toast('Renamed to ' + String(to).trim(), 'ok');
-              fillMenu();
-            } else {
-              ctx.toast('That name is taken or invalid', 'err');
-            }
-          });
-        });
-        const dl = U.el('button', 'pu-star ind-tpl-del', row);
-        dl.type = 'button';
-        dl.innerHTML = icon('trash');
-        dl.title = 'Delete';
-        dl.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (!confirm('Delete template "' + tpl.name + '"?')) return;
-          IndTemplates.remove(type, tpl.name);
-          ctx.toast('Deleted ' + tpl.name, 'ok');
-          fillMenu();
-          if (!IndTemplates.list(type).length) { holder.remove(); }
-        });
-      }
-      /* ROUND357: clearing EVERY template of a type used to be impossible from
-         here (only one at a time), and the dialog's separate "Defaults" button
-         looked like it did that but reset the CONTROL values instead — the user
-         reasonably read two "Default" buttons as one feature. This row clears the
-         saved templates only; the control reset is the single Default button. */
-      if (list.length > 1) {
-        const foot = U.el('div', 'ind-tpl-foot', menu);
-        const clear = U.el('button', 'ind-tpl-clear', foot);
-        clear.type = 'button';
-        clear.textContent = 'Clear all templates for this indicator';
-        clear.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (!confirm('Delete all ' + list.length + ' templates for "' + type + '"?')) return;
-          for (const t of list.slice()) IndTemplates.remove(type, t.name);
-          ctx.toast('Cleared ' + list.length + ' templates', 'ok');
-          holder.remove();
-        });
-      }
+  function commitSave() {
+    const n = String(input.value || '').trim();
+    if (!n) return;
+    if (IndTemplates.list(type).length >= MAX_PER_TYPE) {
+      notify('Template limit reached for ' + type, 'err');
+      return;
+    }
+    const snap = ctx.snapshot ? ctx.snapshot() : {};
+    if (IndTemplates.save(type, n, snap)) {
+      notify('Template saved: ' + n, 'ok');
+      hideForm();
+      renderList();
+    } else {
+      notify('Could not save that template', 'err');
     }
   }
 
-  renderApply();
+  /* --- the saved templates --- */
+  const sep = U.el('div', 'pu-sep ind-tpl-sep hidden', menu);
+  const title = U.el('div', 'pu-title ind-tpl-title hidden', menu);
+  title.textContent = 'Templates';
+  const listWrap = U.el('div', 'ind-tpl-list', menu);
+  const foot = U.el('div', 'ind-tpl-foot hidden', menu);
+  const clear = U.el('button', 'ind-tpl-clear', foot);
+  clear.type = 'button';
+  clear.textContent = 'Clear all templates for this indicator';
+
+  clear.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const list = IndTemplates.list(type);
+    U.clear(foot);
+    const ask = U.el('div', 'ind-tpl-confirm', foot);
+    const q = U.el('span', 'ind-tpl-ask', ask);
+    q.textContent = 'Delete all ' + list.length + '?';
+    const yes = U.el('button', 'ind-tpl-yes', ask);
+    yes.type = 'button'; yes.textContent = 'Delete';
+    const no = U.el('button', 'ind-tpl-no', ask);
+    no.type = 'button'; no.textContent = 'Cancel';
+    yes.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      for (const t of list.slice()) IndTemplates.remove(type, t.name);
+      notify('Cleared ' + list.length + ' templates', 'ok');
+      renderList();
+    });
+    no.addEventListener('click', (ev) => { ev.stopPropagation(); renderList(); });
+  });
+
+  function renderList() {
+    const list = IndTemplates.list(type);
+    U.clear(listWrap);
+    sep.classList.toggle('hidden', !list.length);
+    title.classList.toggle('hidden', !list.length);
+    /* clearing EVERY template is a different verb from deleting one, and it
+       lives at the bottom of the same list, away from the per-row controls.
+       One template needs no "clear all" — deleting that one is the same act.
+       Rebuild the foot each time: an inline confirm must not survive a rerender. */
+    U.clear(foot);
+    const showFoot = list.length > 1;
+    foot.classList.toggle('hidden', !showFoot);
+    if (showFoot) foot.appendChild(clear);
+
+    for (const tpl of list) {
+      const row = U.el('div', 'ind-tpl-row', listWrap);
+      const pick = U.el('button', 'pu-item ind-tpl-pick', row);
+      pick.type = 'button';
+      pick.setAttribute('role', 'menuitem');
+      pick.innerHTML = `<span class="ic">${icon('save')}</span><span class="ind-tpl-name">${U.esc(tpl.name)}</span>`;
+      pick.title = 'Apply "' + tpl.name + '"';
+      pick.addEventListener('click', () => {
+        close();
+        if (ctx.onApply) ctx.onApply(deepCopy({ inputs: tpl.inputs, style: tpl.style }));
+      });
+
+      const rn = U.el('button', 'ind-tpl-ren', row);
+      rn.type = 'button';
+      rn.innerHTML = icon('pencil');
+      rn.title = 'Rename';
+      rn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startRename(row, pick, tpl);
+      });
+
+      const dl = U.el('button', 'ind-tpl-del', row);
+      dl.type = 'button';
+      dl.innerHTML = icon('trash');
+      dl.title = 'Delete';
+      dl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startDelete(row, tpl);
+      });
+    }
+  }
+
+  /* Inline rename: no second dialog, no window.prompt (Electron has neither). */
+  function startRename(row, pick, tpl) {
+    if (row.querySelector('.ind-tpl-rename')) return;
+    const inputEl = U.el('input', 'ind-tpl-input ind-tpl-rename', row);
+    inputEl.type = 'text';
+    inputEl.maxLength = 60;
+    inputEl.value = tpl.name;
+    pick.classList.add('hidden');
+    let done = false;
+    const finish = (commit) => {
+      if (done) return;
+      done = true;
+      const to = String(inputEl.value || '').trim();
+      inputEl.remove();
+      pick.classList.remove('hidden');
+      if (!commit || !to || to === tpl.name) return;
+      if (IndTemplates.rename(type, tpl.name, to)) {
+        notify('Renamed to ' + to, 'ok');
+        renderList();
+      } else {
+        notify('That name is taken or invalid', 'err');
+      }
+    };
+    inputEl.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inputEl.addEventListener('blur', () => finish(true));
+    try { inputEl.focus(); inputEl.select(); } catch (err) {}
+  }
+
+  /* Inline delete confirm: a native confirm() is a popup the user did not ask
+     for (and Electron's is a blocking modal). */
+  function startDelete(row, tpl) {
+    U.clear(row);
+    const ask = U.el('div', 'ind-tpl-confirm', row);
+    const q = U.el('span', 'ind-tpl-ask', ask);
+    q.textContent = 'Delete "' + tpl.name + '"?';
+    const yes = U.el('button', 'ind-tpl-yes', ask);
+    yes.type = 'button'; yes.textContent = 'Delete';
+    const no = U.el('button', 'ind-tpl-no', ask);
+    no.type = 'button'; no.textContent = 'Cancel';
+    yes.addEventListener('click', (e) => {
+      e.stopPropagation();
+      IndTemplates.remove(type, tpl.name);
+      notify('Deleted ' + tpl.name, 'ok');
+      renderList();
+    });
+    no.addEventListener('click', (e) => { e.stopPropagation(); renderList(); });
+  }
+
+  /* --- open / close --- */
+  function close() {
+    menu.classList.add('hidden');
+    open.setAttribute('aria-expanded', 'false');
+  }
+  function show() {
+    menu.classList.remove('hidden');
+    open.setAttribute('aria-expanded', 'true');
+    renderList();
+  }
+
+  open.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (menu.classList.contains('hidden')) show(); else close();
+  });
+
+  /* One document listener for the whole control. It removes itself as soon as
+     the dialog goes away, so no listener survives a closed dialog. */
+  const away = (ev) => {
+    if (!holder.isConnected) { document.removeEventListener('mousedown', away, true); return; }
+    /* ROUND358: do NOT remove this listener on the first outside click. It used
+       to remove itself, so a menu that had been dismissed once could no longer be
+       dismissed — the next outside click left it open over the dialog. It stays
+       registered for the holder's lifetime and unregisters when the dialog's
+       U.clear(layer) detaches the holder (the isConnected branch above). */
+    if (!holder.contains(ev.target)) { close(); hideForm(); }
+  };
+  document.addEventListener('mousedown', away, true);
+
+  /* Enter/Escape belong to this control while it is open: the dialog's own
+     Escape handler lives on `document` and would close the whole settings
+     dialog. Listening on the holder (button + menu) covers the case where focus
+     is still on the button after it opened the menu; the inline input stops
+     propagation itself so its own Esc-abandons-the-name still works. */
+  holder.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+      e.stopPropagation();
+      if (!form.classList.contains('hidden')) hideForm(); else close();
+      try { open.focus(); } catch (err) {}
+    }
+  });
+
+  renderList();
   return wrap;
 }
 

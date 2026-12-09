@@ -82,12 +82,18 @@ OPEN_SETTINGS_JS = """async (instId) => {
   await frames(20);
   const dlg = document.querySelector('.ind-settings');
   if (!dlg) return { error: 'no dialog' };
+  const menu = dlg.querySelector('.ind-tpl-menu');
   return {
     ok: true,
     hasTplRow: !!dlg.querySelector('.ind-tpl'),
-    hasSave: !!dlg.querySelector('.ind-tpl-save'),
-    hasDefault: !!dlg.querySelector('.ind-tpl-default'),
-    hasApply: !!dlg.querySelector('.ind-tpl-apply'),
+    hasMenuBtn: !!dlg.querySelector('.ind-tpl-open'),
+    hasMenu: !!menu,
+    menuHidden: !menu || menu.classList.contains('hidden'),
+    resetInMenu: !!dlg.querySelector('.ind-tpl-reset'),
+    savedefInMenu: !!dlg.querySelector('.ind-tpl-savedef'),
+    saveInMenu: !!dlg.querySelector('.ind-tpl-save'),
+    pickCount: dlg.querySelectorAll('.ind-tpl-pick').length,
+    hasBareDefaults: !!dlg.querySelector('.ist-defaults'),
     title: (dlg.querySelector('h3') || {}).textContent || '',
   };
 }"""
@@ -170,23 +176,105 @@ def main():
             st = page.evaluate(OPEN_SETTINGS_JS, rsi_id)
             check('the settings dialog opened', st.get('ok'), st)
             check('it carries the template row', st.get('hasTplRow'))
-            check('Save as… is present', st.get('hasSave'))
-            check('Default is present', st.get('hasDefault'))
-            check('Apply template is ABSENT before any template exists (no dead menu)',
-                  not st.get('hasApply'), st.get('hasApply'))
+            check('there is exactly ONE menu button (Defaults)', st.get('hasMenuBtn'))
+            check('its menu exists and is CLOSED until asked',
+                  st.get('hasMenu') and st.get('menuHidden'), st)
+            check('Reset / Save-as-default / Save-as-template all live IN that menu',
+                  st.get('resetInMenu') and st.get('savedefInMenu') and st.get('saveInMenu'), st)
+            check('Apply is ABSENT before any template exists (no dead menu)',
+                  st.get('pickCount') == 0, st.get('pickCount'))
+            check('the dialog no longer renders a bare Defaults button',
+                  not st.get('hasBareDefaults'), st)
 
-            # ROUND357: the dialog used to show TWO reset controls — the template
-            # row's "Default" and the action bar's "Defaults" — which the user read
-            # as a duplicate feature. Exactly one may be visible now.
+            # ROUND357's duplicate-reset report must stay fixed: exactly one
+            # visible control may read as "Defaults" now (the menu button).
             resets = page.evaluate("""() => {
               const dlg = document.querySelector('.ind-settings');
               const vis = (b) => b && b.offsetParent !== null && !b.classList.contains('hidden');
               return [...dlg.querySelectorAll('button')]
-                .filter((b) => /^defaults?$/i.test((b.textContent || '').trim()))
+                .filter((b) => /^defaults/i.test((b.textContent || '').trim()))
                 .filter(vis).map((b) => b.textContent.trim());
             }""")
-            check('exactly ONE visible reset button', len(resets) == 1, resets)
-            check('and it is labelled "Default" (singular)', resets == ['Default'], resets)
+            check('exactly ONE visible Defaults control', len(resets) == 1, resets)
+            check('and it is the menu button', resets and resets[0].startswith('Defaults'), resets)
+
+            # ROUND358: the user asked for Save-as / rename / delete to live IN the
+            # menu, not beside it. The row must therefore hold exactly ONE control
+            # outside the menu — anything else is a second entry point that the
+            # next report will describe as "it is separate again".
+            row_controls = page.evaluate("""() => {
+              const dlg = document.querySelector('.ind-settings');
+              const row = dlg.querySelector('.ind-tpl');
+              const menu = dlg.querySelector('.ind-tpl-menu');
+              const outside = [...row.querySelectorAll('button')].filter((b) => !menu.contains(b));
+              return { count: outside.length, labels: outside.map((b) => (b.textContent || '').trim()) };
+            }""")
+            check('the row holds ONE button (every other verb is inside its menu)',
+                  row_controls.get('count') == 1, row_controls)
+
+            # ROUND358: the user reported the old menu opening in the TOP-LEFT
+            # CORNER of the screen. It was positioned from a hidden button's
+            # getBoundingClientRect() (all zeros). The new menu is a positioned
+            # child of the button's holder, so this compares the two rectangles.
+            anchors = page.evaluate("""() => {
+              const dlg = document.querySelector('.ind-settings');
+              const btn = dlg.querySelector('.ind-tpl-open');
+              if (!btn) return { error: 'no button' };
+              btn.click();
+              const menu = dlg.querySelector('.ind-tpl-menu');
+              if (!menu) return { error: 'no menu' };
+              const br = btn.getBoundingClientRect();
+              const mr = menu.getBoundingClientRect();
+              return {
+                open: !menu.classList.contains('hidden') &&
+                      getComputedStyle(menu).display !== 'none',
+                btn: { l: br.left, t: br.top, w: br.width, h: br.height },
+                menu: { l: mr.left, t: mr.top, w: mr.width, h: mr.height },
+                atCorner: mr.left <= 2 && mr.top <= 2,
+              };
+            }""")
+            check('the menu really opened', anchors.get('open'), anchors)
+            check('the menu rect is anchored to the button (not the screen corner)',
+                  not anchors.get('atCorner') and anchors.get('btn') and anchors.get('menu') and
+                  abs(anchors['menu']['l'] - anchors['btn']['l']) <= 24 and
+                  abs((anchors['menu']['t'] + anchors['menu']['h']) - anchors['btn']['t']) <= 24,
+                  anchors)
+
+            # ROUND358: closing must keep working after the first dismissal (the
+            # outside-click listener used to delete ITSELF), and Escape must close
+            # the MENU, not the whole settings dialog.
+            dismiss = page.evaluate("""() => {
+              const dlg = document.querySelector('.ind-settings');
+              const menu = dlg.querySelector('.ind-tpl-menu');
+              const openBtn = dlg.querySelector('.ind-tpl-open');
+              const isOpen = () => !menu.classList.contains('hidden');
+              const out = document.createElement('div');
+              dlg.appendChild(out);
+              if (isOpen()) openBtn.click();       // normalise: start closed
+              openBtn.click();
+              const first = isOpen();
+              out.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+              const afterFirst = isOpen();
+              openBtn.click();
+              const reopened = isOpen();
+              out.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+              const afterSecond = isOpen();
+              out.remove();
+              openBtn.click();
+              (dlg.querySelector('.ind-tpl-menu input') || openBtn).focus();
+              openBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              return {
+                first, afterFirst, reopened, afterSecond,
+                escClosedMenu: !isOpen(),
+                dialogAlive: !!document.querySelector('.ind-settings'),
+              };
+            }""")
+            check('the menu opens', dismiss.get('first') is True, dismiss)
+            check('an outside click closes it', dismiss.get('afterFirst') is False, dismiss)
+            check('it reopens after that', dismiss.get('reopened') is True, dismiss)
+            check('and a SECOND outside click still closes it', dismiss.get('afterSecond') is False, dismiss)
+            check('Escape closes the menu, not the settings dialog',
+                  dismiss.get('escClosedMenu') is True and dismiss.get('dialogAlive') is True, dismiss)
 
             # ---------------- save a template through the UI -------------------
             print('  -- saving a template through the UI --')
@@ -204,33 +292,45 @@ def main():
             }""")
             check('an input was changed to 21 before saving', changed.get('value') == '21', changed)
 
-            # ROUND357: "Save as…" used to call window.prompt(), which Electron
-            # does not implement — it returned null and logged "prompt() is not
-            # supported", so the button did nothing. It now opens the app's own
-            # prompt dialog. This suite therefore DRIVES THAT DIALOG; stubbing
-            # window.prompt here would test a code path the product no longer has.
+            # ROUND358: naming is an INLINE field in the same menu. The user asked
+            # for no extra popup, and the old path (window.prompt / a stacked
+            # prompt dialog) is exactly what made Save as… fail before.
             page.evaluate("""() => {
-              const b = document.querySelector('.ind-tpl-save');
-              if (b) b.click();
+              const dlg = document.querySelector('.ind-settings');
+              const m = dlg.querySelector('.ind-tpl-menu');
+              if (m.classList.contains('hidden')) dlg.querySelector('.ind-tpl-open').click();
+              const s = dlg.querySelector('.ind-tpl-save');
+              if (s) s.click();
             }""")
-            settle(page, "() => !!document.querySelector('.u-prompt-dlg')", 8000)
-            prompt_ok = page.evaluate("""() => {
-              const p = document.querySelector('.u-prompt-dlg');
-              if (!p) return { open: false };
-              const inp = p.querySelector('.u-prompt-input');
-              if (!inp) return { open: true, input: false };
-              inp.value = 'My RSI';
-              p.querySelector('.u-prompt-ok').click();
+            form = page.evaluate("""() => {
+              const f = document.querySelector('.ind-settings .ind-tpl-form');
+              const i = f ? f.querySelector('.ind-tpl-input') : null;
               return {
-                open: true, input: true,
-                settingsAlive: !!document.querySelector('.ind-settings'),
+                formOpen: !!f && !f.classList.contains('hidden'),
+                hasInput: !!i,
+                dialogs: document.querySelectorAll('#popup-layer .dialog').length,
               };
             }""")
-            check('Save as… opens the in-app prompt dialog (not window.prompt)', prompt_ok.get('open'), prompt_ok)
-            check('the prompt has a text input', prompt_ok.get('input'), prompt_ok)
-            check('the settings dialog SURVIVES the prompt (prompt stacks, does not wipe the layer)',
-                  prompt_ok.get('settingsAlive'), prompt_ok)
-            settle(page, "() => !document.querySelector('.u-prompt-dlg')", 8000)
+            check('the inline name field really opened', form.get('formOpen') and form.get('hasInput'), form)
+            check('no extra dialog opened', form.get('dialogs') == 1, form)
+
+            saved = page.evaluate("""() => {
+              const dlg = document.querySelector('.ind-settings');
+              const i = dlg.querySelector('.ind-tpl-input');
+              if (!i) return { error: 'no input' };
+              i.value = 'My RSI';
+              dlg.querySelector('.ind-tpl-form-ok').click();
+              return {
+                settingsAlive: !!document.querySelector('.ind-settings'),
+                dialogs: document.querySelectorAll('#popup-layer .dialog').length,
+                picks: dlg.querySelectorAll('.ind-tpl-pick').length,
+              };
+            }""")
+            check('the inline name field really saved a template',
+                  saved.get('picks', 0) >= 1, saved)
+            check('the settings dialog survives the save', saved.get('settingsAlive'), saved)
+            check('still no extra dialog after saving', saved.get('dialogs') == 1, saved)
+
             store = page.evaluate(STORE_JS)
             ok_saved = any(any(t.get('name') == 'My RSI' for t in v) for v in store.values())
             check('the template landed in mt5_ind_tpl under the script-id type', ok_saved, list(store.keys()))
@@ -238,11 +338,6 @@ def main():
             check('it captured an inputs object', isinstance(entry.get('inputs'), dict), entry.get('inputs'))
             captured = next((v for v in (entry.get('inputs') or {}).values() if isinstance(v, (int, float))), None)
             check('the captured value is the EDITED one (21), not the default', captured == 21, entry.get('inputs'))
-
-            # the Apply menu exists now, WITHOUT reopening the dialog
-            page.wait_for_timeout(200)
-            check('Apply template appears as soon as a template exists',
-                  page.evaluate("() => !!document.querySelector('.ind-settings .ind-tpl-apply')"))
 
             page.evaluate(CLOSE_JS)
 
@@ -267,19 +362,22 @@ def main():
             # ---------------- apply the template to that instance ---------------
             print('  -- applying the template changes the engine input --')
             # (the dialog is already open from the default check above)
-            check('Apply is available on the second instance', st2.get('hasApply'))
+            check('the saved template is offered on the second instance',
+                  st2.get('pickCount', 0) >= 1, st2.get('pickCount'))
 
-            # drive the real menu: click Apply, then the entry
+            # open the ONE menu, then click the template entry
             applied = page.evaluate("""async () => {
-              const ab = document.querySelector('.ind-settings .ind-tpl-apply-btn');
-              if (!ab) return { error: 'no apply button' };
-              ab.click();
-              await new Promise((r) => setTimeout(r, 200));
-              const picks = [...document.querySelectorAll('.ind-tpl-menu .ind-tpl-pick')];
+              const dlg = document.querySelector('.ind-settings');
+              const ob = dlg.querySelector('.ind-tpl-open');
+              const menu = dlg.querySelector('.ind-tpl-menu');
+              if (!ob || !menu) return { error: 'no menu' };
+              if (menu.classList.contains('hidden')) ob.click();
+              await new Promise((r) => setTimeout(r, 120));
+              const picks = [...dlg.querySelectorAll('.ind-tpl-pick')];
               if (!picks.length) return { error: 'menu empty' };
               picks[0].click();
               await new Promise((r) => setTimeout(r, 300));
-              const rows = [...document.querySelectorAll('.ind-settings .pine-inputs input')];
+              const rows = [...dlg.querySelectorAll('.pine-inputs input')];
               return { picks: picks.length, firstValue: rows[0] ? rows[0].value : null };
             }""")
             check('the template menu listed at least one entry', applied.get('picks', 0) >= 1, applied)
@@ -301,13 +399,53 @@ def main():
             sma_st = page.evaluate(OPEN_SETTINGS_JS, sma.get('id'))
             check('an SMA instance opens its own dialog', sma_st.get('ok'), sma_st)
             check('the RSI template does NOT leak into SMA (no Apply for a fresh type)',
-                  not sma_st.get('hasApply'), sma_st.get('hasApply'))
-            check('but Save is still offered', sma_st.get('hasSave'))
+                  sma_st.get('pickCount', 0) == 0, sma_st.get('pickCount'))
+            check('but Save is still offered', sma_st.get('saveInMenu'))
             page.evaluate(CLOSE_JS)
 
             store2 = page.evaluate(STORE_JS)
             check('storage kept the type keys separate (only the RSI type has a template)',
                   len(store2) == 1 and 'builtin:rsi' in store2, list(store2.keys()))
+
+            # ROUND358: rename and delete live IN the same menu as inline controls,
+            # so neither opens a native confirm()/prompt() popup (the user asked
+            # for that explicitly, and Electron's is a blocking modal). Run this on
+            # the RSI type, which is the one that HAS a template.
+            del_probe = page.evaluate("""async () => {
+              const A = window.__app;
+              const pane = A.App.activePane;
+              const rec = (pane.indicators || []).find((r) => String(r.type) === 'rsi');
+              if (!rec) return { error: 'no rsi record' };
+              A.IndicatorsUI.openSettings(pane, rec);
+              await new Promise((r) => setTimeout(r, 300));
+              const dlg = document.querySelector('.ind-settings');
+              if (!dlg) return { error: 'no dialog' };
+              const m = dlg.querySelector('.ind-tpl-menu');
+              if (m.classList.contains('hidden')) dlg.querySelector('.ind-tpl-open').click();
+              const ren = dlg.querySelector('.ind-tpl-ren');
+              const del = dlg.querySelector('.ind-tpl-del');
+              const sameMenu = !!(m.querySelector('.ind-tpl-ren') && m.querySelector('.ind-tpl-del'));
+              let asked = 0;
+              const realConfirm = window.confirm;
+              window.confirm = () => { asked++; return true; };
+              let hasAsk = false;
+              if (del) {
+                del.click();
+                hasAsk = !!dlg.querySelector('.ind-tpl-confirm');
+                const no = dlg.querySelector('.ind-tpl-no');
+                if (no) no.click();
+              }
+              window.confirm = realConfirm;
+              return {
+                ren: !!ren, del: !!del, sameMenu, hasAsk, asked,
+                dialogs: document.querySelectorAll('#popup-layer .dialog').length,
+              };
+            }""")
+            check('each template row carries Rename and Delete in that menu',
+                  del_probe.get('ren') is True and del_probe.get('del') is True and
+                  del_probe.get('sameMenu') is True, del_probe)
+            check('Delete asks inline (no confirm() popup is opened)',
+                  del_probe.get('hasAsk') is True and del_probe.get('asked') == 0, del_probe)
 
             check('no console errors during the run', len(errs) == 0, errs[:3])
             browser.close()

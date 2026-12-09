@@ -31,6 +31,8 @@ const stubEl = (tag = 'div') => {
     _attrs: {}, _events: {},
     appendChild(c) { this.children.push(c); c.parent = this; return c; },
     insertBefore(c, ref) { const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, c); else this.children.push(c); c.parent = this; return c; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); if (c) c.parent = null; return c; },
+    get firstChild() { return this.children[0] || null; },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); },
     addEventListener(t, fn) { (this._events[t] = this._events[t] || []).push(fn); },
     removeEventListener(t, fn) { this._events[t] = (this._events[t] || []).filter((x) => x !== fn); },
@@ -193,56 +195,108 @@ const reset = () => globalThis.localStorage.clear();
 /* ---------- D. the dialog row ---------- */
 {
   reset();
-  const snapshots = [];
+  const calls = [];
   const ctx = {
     type: 'rsi',
     snapshot: () => ({ inputs: { length: 21 }, style: { color: 'red' } }),
-    onApply: (s) => snapshots.push(s),
-    onDefault: () => snapshots.push('default'),
+    onApply: (s) => calls.push(['apply', s]),
+    onReset: () => calls.push(['reset']),
+    onSaveDefault: () => calls.push(['savedef']),
     toast: () => {},
   };
+  const ev = { stopPropagation() {}, preventDefault() {} };
   const row = buildTemplateRow(ctx);
   ok(!!row, 'the row builds');
-  const saveBtn = row.querySelector('.ind-tpl-save');
-  const defBtn = row.querySelector('.ind-tpl-default');
-  ok(!!saveBtn, 'Save as… is always present');
-  ok(!!defBtn, 'Default is present');
-  ok(!row.querySelector('.ind-tpl-apply'),
-    'Apply template is ABSENT when the type has no templates (no dead menu)');
+  const open = row.querySelector('.ind-tpl-open');
+  const menu = row.querySelector('.ind-tpl-menu');
+  const holder = row.querySelector('.ind-tpl-holder');
+  ok(!!open && !!menu && !!holder, 'there is ONE menu button with ONE menu');
+  /* ROUND358: the menu must be a CHILD of a positioned holder so CSS anchors it
+     to the button. The old menu was appended to the dialog and positioned from a
+     getBoundingClientRect() of a hidden button — every value 0, so it opened in
+     the screen's top-left corner. */
+  ok(menu.parent === holder, 'the menu is a child of the holder (anchored by CSS)');
+  ok(!row.querySelector('.ind-tpl-apply'), 'there is no separate Apply button any more');
+  ok(!row.querySelector('.ind-tpl-default'), 'and no separate Default reset button');
+  ok(!!row.querySelector('.ind-tpl-reset') && !!row.querySelector('.ind-tpl-savedef'),
+    'Reset and Save-as-default live IN the menu');
+  ok(!!row.querySelector('.ind-tpl-save'), 'Save-as-template lives IN the menu');
+  ok(menu.classList.contains('hidden'), 'the menu is closed until asked');
+  open._events.click[0](ev);
+  ok(!menu.classList.contains('hidden'), 'clicking the button opens it');
+  open._events.click[0](ev);
+  ok(menu.classList.contains('hidden'), 'clicking again closes it');
 
-  /* after one template exists, Apply appears */
-  IndTemplates.save('rsi', 'One', { inputs: { length: 5 } });
-  const row2 = buildTemplateRow(ctx);
-  ok(!!row2.querySelector('.ind-tpl-apply'),
-    'Apply template appears once the type has a template');
-
-  /* Save as… with a name captures the CURRENT snapshot.
-     ROUND357: the button opens the app's own prompt dialog (window.prompt does
-     not exist in Electron). The harness therefore stubs U.promptDialog — the
-     same function the product calls — and waits for the promise it returns. */
-  const { U } = await import('../../src/renderer/js/core/util.js');
-  const realPromptDialog = U.promptDialog;
-  U.promptDialog = () => Promise.resolve('Fresh');
-  const row3 = buildTemplateRow(ctx);
-  row3.querySelector('.ind-tpl-save')._events.click[0]();
-  await new Promise((r) => setTimeout(r, 0));
-  U.promptDialog = realPromptDialog;
+  /* saving a template: inline name, no dialog */
+  open._events.click[0](ev);
+  row.querySelector('.ind-tpl-save')._events.click[0](ev);
+  const form = row.querySelector('.ind-tpl-form');
+  const nameInput = form.querySelector('.ind-tpl-input');
+  ok(!form.classList.contains('hidden') && !nameInput.classList.contains('hidden'),
+    'the save item reveals an inline name field');
+  nameInput.value = 'Fresh';
+  row.querySelector('.ind-tpl-form-ok')._events.click[0](ev);
   const fresh = IndTemplates.get('rsi', 'Fresh');
-  ok(!!fresh, 'Save as… created the template');
+  ok(!!fresh, 'the inline Save created the template');
   ok(fresh && fresh.inputs.length === 21, 'it captured the snapshot the dialog handed over',
     fresh && JSON.stringify(fresh.inputs));
+  ok(nameInput.value === '', 'the field is cleared after saving');
 
-  /* a cancelled dialog creates nothing */
-  U.promptDialog = () => Promise.resolve(null);
+  /* an empty name creates nothing */
+  open._events.click[0](ev);
+  row.querySelector('.ind-tpl-save')._events.click[0](ev);
+  nameInput.value = '   ';
   const before = IndTemplates.list('rsi').length;
-  buildTemplateRow(ctx).querySelector('.ind-tpl-save')._events.click[0]();
-  await new Promise((r) => setTimeout(r, 0));
-  U.promptDialog = realPromptDialog;
-  ok(IndTemplates.list('rsi').length === before, 'cancelling the prompt saves nothing');
+  row.querySelector('.ind-tpl-form-ok')._events.click[0](ev);
+  ok(IndTemplates.list('rsi').length === before, 'an empty name saves nothing');
 
-  /* Default delegates — one reset behaviour, not two */
-  row3.querySelector('.ind-tpl-default')._events.click[0]();
-  ok(snapshots.includes('default'), 'Default delegates to the caller\'s reset');
+  /* the reset + save-as-default verbs reach the caller */
+  row.querySelector('.ind-tpl-reset')._events.click[0]();
+  row.querySelector('.ind-tpl-savedef')._events.click[0]();
+  ok(calls.some((c) => c[0] === 'reset'), 'Reset calls the caller\'s reset');
+  ok(calls.some((c) => c[0] === 'savedef'), 'Save-as-default calls the caller\'s style saver');
+
+  /* apply / rename / delete, all inside the same menu */
+  IndTemplates.save('rsi', 'One', { inputs: { length: 5 } });
+  const row2 = buildTemplateRow(ctx);
+  const picks = row2.querySelectorAll('.ind-tpl-pick');
+  ok(picks.length === 2, 'the menu lists every saved template', picks.length);
+  picks[0]._events.click[0]();
+  ok(calls.some((c) => c[0] === 'apply' && c[1] && c[1].inputs), 'clicking an entry applies it');
+
+  const rn = row2.querySelector('.ind-tpl-ren');
+  rn._events.click[0](ev);
+  const rin = row2.querySelector('.ind-tpl-rename');
+  ok(!!rin, 'Rename opens an inline field, not a dialog');
+  rin.value = 'Two';
+  rin._events.keydown[0]({ key: 'Enter', stopPropagation() {}, preventDefault() {} });
+  ok(!!IndTemplates.get('rsi', 'Two'), 'Enter commits the rename');
+  ok(!IndTemplates.get('rsi', 'Fresh'), 'and the old name is gone');
+
+  const row3 = buildTemplateRow(ctx);
+  row3.querySelector('.ind-tpl-del')._events.click[0](ev);
+  ok(!!row3.querySelector('.ind-tpl-yes') && !!row3.querySelector('.ind-tpl-no'),
+    'Delete asks inside the row (no confirm() popup)');
+  row3.querySelector('.ind-tpl-no')._events.click[0](ev);
+  ok(!!IndTemplates.get('rsi', 'Two'), 'Cancel keeps the template');
+  row3.querySelector('.ind-tpl-del')._events.click[0](ev);
+  row3.querySelector('.ind-tpl-yes')._events.click[0](ev);
+  ok(!IndTemplates.get('rsi', 'Two'), 'the inline Delete removes it');
+
+  /* clear-all only exists with more than one template */
+  reset();
+  IndTemplates.save('rsi', 'A', { inputs: {} });
+  const row4 = buildTemplateRow(ctx);
+  ok(row4.querySelector('.ind-tpl-foot').classList.contains('hidden'),
+    'one template needs no "clear all" row');
+  IndTemplates.save('rsi', 'B', { inputs: {} });
+  const row5 = buildTemplateRow(ctx);
+  ok(!row5.querySelector('.ind-tpl-foot').classList.contains('hidden'),
+    'two templates show it');
+  row5.querySelector('.ind-tpl-clear')._events.click[0](ev);
+  ok(!!row5.querySelector('.ind-tpl-confirm'), 'clearing asks inline too');
+  row5.querySelector('.ind-tpl-yes')._events.click[0](ev);
+  ok(IndTemplates.list('rsi').length === 0, 'and removes every template of the type');
 
   /* the cap */
   reset();
@@ -263,8 +317,13 @@ const reset = () => globalThis.localStorage.clear();
   ok(/buildTemplateRow\(/.test(tpl), 'the settings dialog calls buildTemplateRow');
   ok(/dlgActions && tplRow/.test(tpl), 'the row is inserted above the action bar');
   ok(/onApply:\s*\(snap\)/.test(tpl), 'the dialog handles Apply');
-  ok(/onDefault:\s*\(\)/.test(tpl) && /ist-defaults/.test(tpl),
-    'Default reuses the existing Defaults button (one reset path)');
+  /* ROUND358: the row no longer reaches a hidden Defaults button by class; it
+     calls the dialog's reset function directly, so there is ONE reset path. */
+  ok(/onReset:\s*\(\)\s*=>\s*resetAll\(\)/.test(tpl),
+    'Reset calls the dialog\'s own resetAll (one reset path)');
+  ok(/onSaveDefault:/.test(tpl), 'Save-as-default is wired to the style saver');
+  ok(!/ist-defaults/.test(tpl), 'the dialog has no hidden Defaults button left');
+  ok(!/defBtn\.getBoundingClientRect/.test(tpl), 'no defaults menu is positioned from a measured rect');
   ok(/renderInputsTab\(\);/.test(tpl) && /renderStyleTab\(\);/.test(tpl),
     'Apply re-renders the tabs so the controls show the new values');
   ok(/scriptId \|\| inst\.type/.test(tpl), 'templates key off the script id (per type, not per instance)');
