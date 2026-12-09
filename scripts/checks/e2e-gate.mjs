@@ -581,6 +581,27 @@ async function runWithRetry(py, file) {
   return last;
 }
 
+/**
+ * ROUND358: which lines a red suite must print, so the log explains the failure.
+ *
+ * A Python traceback is the only explanation a crashing suite gives, and its
+ * frames name the failing line. The previous filter kept just lines containing
+ * FAIL/Error/Traceback — the header plus the final message — and threw away every
+ * `File "<x>", line N` frame. The 1.9.284 tag run failed with
+ * `Cannot read properties of undefined (reading 'open')` and no way to tell which
+ * statement produced it. Keep the whole traceback (bounded), then fall back to
+ * FAIL-shaped lines, then to the rolling tail.
+ */
+export function failureTail(all, rolling) {
+  const lines = all || [];
+  const tb = lines.findIndex((l) => l.includes('Traceback (most recent call last)'));
+  if (tb >= 0) return lines.slice(tb, tb + 16).filter((l) => l.trim().length);
+  const shaped = lines.filter((l) => l.includes('FAIL') || l.includes('Error')).slice(0, 8);
+  if (shaped.length) return shaped;
+  if (rolling && rolling.length) return rolling.slice(-10);
+  return lines.slice(-10);
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const all = argv.includes('--all');
@@ -727,9 +748,12 @@ async function main() {
          all — a red gate nobody can act on. The rolling tail survives even when
          the child was killed for running over its budget. */
       const all = (r.out + '\n' + r.err).split(/\r?\n/);
-      let tail = all.filter((l) => l.includes('FAIL') || l.includes('Error') || l.includes('Traceback')).slice(0, 8);
-      if (!tail.length) tail = (r.tail && r.tail.length) ? r.tail.slice(-10) : all.slice(-10);
-      for (const l of tail) console.log('      ' + l.trim());
+      /* ROUND358: a Python traceback is the ONLY explanation a crashing suite
+         gives, and its frames say which line died — but the old filter kept just
+         the lines matching FAIL/Error/Traceback, i.e. the header and the final
+         message, and dropped every `File "...", line N` frame. That is why the
+         1.9.284 tag run went red with "reading 'open'" and no line number to fix. */
+      for (const l of failureTail(all, r.tail)) console.log('      ' + l.trim());
     }
   }
 
@@ -741,4 +765,6 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error('[e2e] ' + (e.stack || e)); process.exit(1); });
+/* Importable: the unit gate loads `failureTail` without launching browsers. */
+const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) main().catch((e) => { console.error('[e2e] ' + (e.stack || e)); process.exit(1); });

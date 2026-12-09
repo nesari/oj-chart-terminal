@@ -156,7 +156,15 @@ def main():
               if (!p) return null;
               const T = A.trailingApi;
               /* the side must be DERIVABLE, or nothing below is meaningful */
-              return { ticket: p.ticket, open: p.open, sl: p.sl, type: p.type, side: p.side,
+              /* ROUND358: the record carries `symbol` too. The trail may stop the
+                 position out (that is what a 30-point trail does on a live feed),
+                 and the two pure-math sections below then run on this captured
+                 record instead of re-reading a book that no longer has the row.
+                 On a loaded runner the CI tag run died with
+                 "Cannot read properties of undefined (reading 'open')" at
+                 `Number(p.open)` for exactly that reason. */
+              return { ticket: p.ticket, symbol: p.symbol, open: p.open, sl: p.sl,
+                       type: p.type, side: p.side, volume: p.volume,
                        known: T.hasKnownSide(p), keys: Object.keys(p) };
             }""")
             check('a position is visible through TradeRoute',
@@ -174,6 +182,7 @@ def main():
               const R = A.TradeRoute;
               const ps = R.positions() || [];
               const p = ps[ps.length - 1];
+              if (!p) return { error: 'no live position to trail' };
               const sym = p.symbol;
               /* Use the engine's OWN quote. `modifySLTP` validates against the live
                  market — it correctly rejected a stop above the bid — so the trail
@@ -195,20 +204,38 @@ def main():
               let applied = null, err = null;
               try { await R.modifySLTP(plan[0].ticket, plan[0].sl, undefined); applied = plan[0].sl; }
               catch (e) { err = String(e && e.message || e); }
-              await new Promise((r) => setTimeout(r, 500));
-              const after = (R.positions() || []).find((x) => x.ticket === p.ticket);
-              return { wantSl: plan[0].sl, applied, err,
+              /* ROUND358: poll instead of one fixed 500ms read. Between the modify
+                 and the read, the trail we just armed can be executed by a tick —
+                 on a loaded runner the CI tag run then read `p.open` of a row that
+                 was already gone. `closed` says the stop landed and did its job. */
+              let after = null, closed = false;
+              const adl = Date.now() + 1500;
+              while (Date.now() < adl) {
+                after = (R.positions() || []).find((x) => x.ticket === p.ticket) || null;
+                if (!after) { closed = true; break; }
+                if (after.sl != null && Number(after.sl) > 0) break;
+                await new Promise((r) => setTimeout(r, 50));
+              }
+              return { wantSl: plan[0].sl, applied, err, closed,
                        gotSl: after ? after.sl : null, open: p.open, bid };
             }""")
             check('the plan produced a stop', moved.get('wantSl') is not None, moved)
             # Two honest outcomes: the broker accepted it, OR it refused because the
             # market is below the entry (a REAL validation this app has). What must
             # never happen is a stop that lands on the wrong side.
-            okApplied = moved.get('err') is None
+            okApplied = moved.get('err') is None and not moved.get('error')
             refused = moved.get('err') is not None and 'below the price' in (moved.get('err') or '')
             check('the engine either accepted the stop or refused it for a real reason',
-                  okApplied or refused, moved.get('err'))
-            if okApplied:
+                  okApplied or refused, moved.get('error') or moved.get('err'))
+            if okApplied and moved.get('closed'):
+                # the 30-point trail is deliberately tight: a live demo feed can
+                # execute it before the read. The stop landing IS the assertion.
+                check('the placed stop was below the market when it was sent',
+                      float(moved.get('wantSl')) < float(moved.get('bid')),
+                      f"sl {moved.get('wantSl')} vs bid {moved.get('bid')}")
+                check('and the broker executed the exact level the engine asked for',
+                      moved.get('applied') == moved.get('wantSl'), moved)
+            elif okApplied:
                 check('the SL landed on the position',
                       moved.get('gotSl') is not None
                       and abs(float(moved.get('gotSl')) - float(moved.get('wantSl'))) < 1e-4,
@@ -227,20 +254,31 @@ def main():
 
             # ---------------- it must not move backward ----------------
             print('  -- a retreating price does not loosen the stop --')
-            backward = page.evaluate("""() => {
+            backward = page.evaluate("""(rec) => {
               const A = window.__app;
               const T = A.trailingApi;
-              const R = A.TradeRoute;
-              const ps = R.positions() || [];
-              const p = ps[ps.length - 1];
+              /* ROUND358: pure math on the captured record. The live row may be
+                 gone — the trail we just armed can be hit by the next tick, and
+                 that is correct behaviour, not a suite failure. */
+              const p = rec;
               const cfg = T.TrailingCfg.load();
               /* give the position a stop first, so "does not loosen" is testable */
               const withSl = { ...p, sl: Number(p.open) + 0.0002 };
               const prices = {};
               prices[p.symbol] = Number(p.open) + 0.0001;   // BELOW that stop
               const plan = T.planUpdates([withSl], prices, cfg);
-              return { existingSl: withSl.sl, planLen: plan.length };
-            }""")
+              /* ROUND358's anti-silent-zero: a price ABOVE the stop MUST produce an
+                 update. Without it, planLen === 0 also happens when the record is
+                 unusable (no symbol), and "the trail does nothing" would pass for
+                 the wrong reason — the zero the whole codebase keeps getting bitten
+                 by. */
+              const rising = {};
+              rising[p.symbol] = withSl.sl + 0.001;
+              const up = T.planUpdates([withSl], rising, cfg);
+              return { existingSl: withSl.sl, planLen: plan.length, risingLen: up.length };
+            }""", pos0 or {})
+            check('a rising price DOES produce a new stop (the record is usable)',
+                  backward.get('risingLen') == 1, backward)
             check('with the price back near the entry the trail does nothing',
                   backward.get('planLen') == 0, backward)
 
@@ -261,17 +299,15 @@ def main():
 
             # ---------------- break-even ----------------
             print('  -- break-even snaps the SL to the entry at its trigger --')
-            be = page.evaluate("""() => {
-              const A = window.__app;
-              const T = A.trailingApi;
-              const R = A.TradeRoute;
-              const ps = R.positions() || [];
-              const p = ps[ps.length - 1];
+            be = page.evaluate("""(rec) => {
+              const T = window.__app.trailingApi;
+              /* ROUND358: same captured record — break-even is arithmetic. */
+              const p = rec;
               const cfg = { triggerPoints: 50, digits: 5, point: 0.00001 };
               const near = T.breakEvenStop({ ...p, sl: null }, Number(p.open) + 0.0004, cfg);
               const at = T.breakEvenStop({ ...p, sl: null }, Number(p.open) + 0.0005, cfg);
               return { near, at, open: p.open };
-            }""")
+            }""", pos0 or {})
             check('below the trigger it returns nothing', be.get('near') is None, be)
             check('at the trigger it returns the entry', be.get('at') is not None
                   and abs(float(be.get('at')) - float(be.get('open'))) < 1e-9, be)

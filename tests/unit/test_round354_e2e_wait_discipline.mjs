@@ -286,10 +286,31 @@ console.log('[7] a failing suite explains itself in the gate log');
     'the gate runs suites unbuffered, so output survives a kill');
   ok(/r\.tail/.test(src),
     'the gate keeps a rolling tail of printed lines, not only the full string');
-  ok(!/if \(!tail\.length\) return;/.test(src),
+  ok(/if \(!tail\.length\) return;/.test(src) === false,
     'the failure printer never silently prints nothing');
-  ok(/if \(!tail\.length\) tail =/.test(src),
-    'and falls back to the last lines when no FAIL-shaped line exists');
+  /* ROUND358: the 1.9.284 tag run printed a traceback HEADER and the final
+     "reading 'open'" message, and every `File "...", line N` frame was filtered
+     out — so the failing line could not be identified from the log at all.
+     The printer is now a pure function, so its behaviour is asserted, not its
+     source text. */
+  const { failureTail } = await import('../../scripts/checks/e2e-gate.mjs');
+  const tb = [
+    '  -- a demo position --',
+    'Traceback (most recent call last):',
+    '  File "e2e_round320_trailing.py", line 250, in main',
+    '    backward = page.evaluate("""(rec) => {',
+    '  File "playwright/sync_api/_generated.py", line 9236, in evaluate',
+    "playwright._impl._errors.Error: Page.evaluate: TypeError: Cannot read properties of undefined (reading 'open')",
+  ];
+  const picked = failureTail(tb, []);
+  ok(picked[0].includes('Traceback'), 'a traceback is printed from its header');
+  ok(picked.some((l) => l.includes('e2e_round320_trailing.py') && l.includes('line 250')),
+    'and its frames survive, so the failing line is named', picked);
+  ok(picked[picked.length - 1].includes("reading 'open'"),
+    'and the final message still ends the tail', picked);
+  const flood = Array.from({ length: 40 }, (_, i) => '  FAIL check ' + i);
+  ok(failureTail(flood, []).length === 8, 'a FAIL flood is capped at 8 lines');
+  ok(failureTail(['one', 'two'], []).length === 2, 'a quiet failure falls back to the tail');
 }
 
 console.log(`\nROUND354 E2E wait discipline: ${pass} passed, ${fail} failed.`);
