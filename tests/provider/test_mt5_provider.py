@@ -155,6 +155,114 @@ class ProviderHarness(unittest.TestCase):
         self.assertGreater(info.digits, 0)
         self.assertGreater(tick.bid, 0)
 
+    # ---- ROUND357: seconds timeframes must stay off the event loop's back --
+    # User report: switching to S30 on a real broker froze the app for ~a minute
+    # and then flooded the log. Seconds bars are aggregated from RAW TICKS, and
+    # one 2500-bar request asked the terminal for 21 hours of ticks inside a
+    # single copy_ticks_range call. The MetaTrader5 extension holds the GIL for
+    # that whole call, so pings went unanswered, the stall watchdog closed the
+    # socket and `trade` timed out behind the single data worker.
+    #
+    # These tests pin the three bounds that fix it. `_slow_terminal` below makes
+    # a copy_ticks_range call cost time IN PROPORTION TO ITS WINDOW, which is
+    # what the real one does (it downloads the missing ticks); a revert to one
+    # big window therefore blows the wall-clock assertion instead of passing.
+
+    @staticmethod
+    def _slow_terminal(mod, seconds_per_hour=0.35):
+        """Wrap copy_ticks_range so the cost tracks the window it asks for."""
+        real = mod.mt5.copy_ticks_range
+        windows = []
+
+        def slow(sym, frm, to, flags=None):
+            frm_ts = int(frm.timestamp()) if hasattr(frm, 'timestamp') else int(frm)
+            to_ts = int(to.timestamp()) if hasattr(to, 'timestamp') else int(to)
+            span = max(0, to_ts - frm_ts)
+            windows.append(span)
+            time.sleep(span / 3600.0 * seconds_per_hour)
+            return real(sym, frm, to, flags) if flags is not None else real(sym, frm, to)
+
+        mod.mt5.copy_ticks_range = slow
+        return windows
+
+    def test_seconds_request_is_capped(self):
+        mod, _ = self.load()
+        self.assertEqual(mod.SEC_TF_MAX_BARS['S30'], 1200)
+        self.assertEqual(mod.SEC_TF_MAX_BARS['S1'], 900)
+        sc = make_scenario(synthetic_tick_span=7 * 86400, synthetic_tick_step=10)
+        mod, _ = self.load(sc)
+        b = self.broker_obj(mod)
+        # the renderer used to ask for 2500 S30 bars = 21 hours of ticks
+        bars = b.get_bars('EURUSD', 'S30', 2500)
+        self.assertLessEqual(len(bars), mod.SEC_TF_MAX_BARS['S30'], len(bars))
+        self.assertGreater(len(bars), 100)
+
+    def test_seconds_build_is_sliced_and_budgeted(self):
+        sc = make_scenario(synthetic_tick_span=7 * 86400, synthetic_tick_step=10)
+        mod, _ = self.load(sc)
+        mod.TICK_BUILD_BUDGET = 1.0
+        b = self.broker_obj(mod)
+        windows = self._slow_terminal(mod, seconds_per_hour=0.35)
+        t0 = time.time()
+        bars = b.get_bars('EURUSD', 'S30', 1200)
+        elapsed = time.time() - t0
+        # Slabs, not one 10.5-hour download: every call is a slice, and the
+        # build stops at the budget instead of running to completion.
+        self.assertGreater(len(windows), 1, windows)
+        self.assertLess(max(windows), 2 * 3600, windows)
+        self.assertLess(elapsed, 2.0, elapsed)
+        self.assertGreater(len(bars), 0)
+        self.assertEqual([x['time'] for x in bars], sorted(x['time'] for x in bars))
+
+    def test_seconds_build_returns_partial_instead_of_freezing(self):
+        sc = make_scenario(synthetic_tick_span=7 * 86400, synthetic_tick_step=10)
+        mod, _ = self.load(sc)
+        mod.TICK_BUILD_BUDGET = 0.4
+        b = self.broker_obj(mod)
+        windows = self._slow_terminal(mod, seconds_per_hour=1.0)
+        t0 = time.time()
+        bars = b.get_bars('EURUSD', 'S30', 1200)
+        elapsed = time.time() - t0
+        # a partial window is the honest outcome; a frozen provider is not
+        self.assertLess(elapsed, 1.5, elapsed)
+        self.assertGreater(len(bars), 0)
+        self.assertLess(len(bars), 1200)
+        self.assertGreater(len(windows), 0)
+
+    def test_empty_seconds_tail_is_not_downloaded_four_times(self):
+        mod, _ = self.load()
+        b = self.broker_obj(mod)
+        calls = []
+
+        def nothing(sym, frm, to, flags=None):
+            calls.append(1)
+            return None
+
+        mod.mt5.copy_ticks_range = nothing
+        self.assertEqual(b.get_bars('EURUSD', 'S30', 1200), [])
+        first = len(calls)
+        self.assertGreater(first, 0)
+        # loadBars retries an empty answer 4 times, 1.5s apart; the retries must
+        # not each start the same multi-second tick download over again
+        for _ in range(3):
+            self.assertEqual(b.get_bars('EURUSD', 'S30', 1200), [])
+        self.assertEqual(len(calls), first, calls)
+
+    def test_seconds_older_page_is_bounded_and_strictly_older(self):
+        sc = make_scenario(synthetic_tick_span=7 * 86400, synthetic_tick_step=10)
+        mod, _ = self.load(sc)
+        b = self.broker_obj(mod)
+        tail = b.get_bars('EURUSD', 'S30', 300)
+        self.assertGreater(len(tail), 0)
+        to = tail[0]['time']
+        windows = self._slow_terminal(mod, seconds_per_hour=0.0)
+        older = b.get_bars('EURUSD', 'S30', 300, to=to)
+        self.assertGreater(len(older), 0)
+        self.assertTrue(all(x['time'] < to for x in older))
+        # a page asks for its own window (+2 days of gap slack), not the 7-day span
+        cap = 300 * 30 + 2 * 86400
+        self.assertTrue(all(w <= cap for w in windows), windows)
+
     def test_search_is_case_insensitive_and_prefers_visible(self):
         sc = make_scenario(symbols=[
             _symbol('EURUSD', visible=True),

@@ -898,6 +898,16 @@ function openSettingsDialog(pane, inst, hooks) {
       });
       if (dlgActions && tplRow) dlg.insertBefore(tplRow, dlgActions);
       else if (tplRow) dlg.appendChild(tplRow);
+      /* ROUND357: the dialog's own `Defaults` button and the template row's
+         `Default` do the same thing, so the buttons appeared twice — the exact
+         "two Default buttons" the user reported. The template row's Default is
+         the one that stays (it is grouped with Save/Apply); the bare one is
+         hidden while the row exists. Its click handler stays registered so any
+         other caller that reaches it still works. */
+      if (tplRow) {
+        const ownDefaults = dlg.querySelector('.ist-defaults');
+        if (ownDefaults) ownDefaults.classList.add('hidden');
+      }
     } catch (e) { Log.warn('chart', 'template row failed to build', e) }
 
     dlg.querySelector('.ist-ok').addEventListener('click', () => {

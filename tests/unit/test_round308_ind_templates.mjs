@@ -216,22 +216,28 @@ const reset = () => globalThis.localStorage.clear();
   ok(!!row2.querySelector('.ind-tpl-apply'),
     'Apply template appears once the type has a template');
 
-  /* Save as… with a name captures the CURRENT snapshot */
-  const realPrompt = globalThis.prompt;
-  globalThis.prompt = () => 'Fresh';
+  /* Save as… with a name captures the CURRENT snapshot.
+     ROUND357: the button opens the app's own prompt dialog (window.prompt does
+     not exist in Electron). The harness therefore stubs U.promptDialog — the
+     same function the product calls — and waits for the promise it returns. */
+  const { U } = await import('../../src/renderer/js/core/util.js');
+  const realPromptDialog = U.promptDialog;
+  U.promptDialog = () => Promise.resolve('Fresh');
   const row3 = buildTemplateRow(ctx);
   row3.querySelector('.ind-tpl-save')._events.click[0]();
-  globalThis.prompt = realPrompt;
+  await new Promise((r) => setTimeout(r, 0));
+  U.promptDialog = realPromptDialog;
   const fresh = IndTemplates.get('rsi', 'Fresh');
   ok(!!fresh, 'Save as… created the template');
   ok(fresh && fresh.inputs.length === 21, 'it captured the snapshot the dialog handed over',
     fresh && JSON.stringify(fresh.inputs));
 
-  /* a cancelled prompt creates nothing */
-  globalThis.prompt = () => null;
+  /* a cancelled dialog creates nothing */
+  U.promptDialog = () => Promise.resolve(null);
   const before = IndTemplates.list('rsi').length;
   buildTemplateRow(ctx).querySelector('.ind-tpl-save')._events.click[0]();
-  globalThis.prompt = realPrompt;
+  await new Promise((r) => setTimeout(r, 0));
+  U.promptDialog = realPromptDialog;
   ok(IndTemplates.list('rsi').length === before, 'cancelling the prompt saves nothing');
 
   /* Default delegates — one reset behaviour, not two */

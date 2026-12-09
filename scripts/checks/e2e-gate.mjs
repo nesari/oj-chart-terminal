@@ -177,6 +177,7 @@ const PANEL_SUITES = [
   'e2e_round316_help.py',              /* P13-02 */
   'e2e_round316_sweep.py',             /* P13-03 */
   'e2e_round316_delivery.py',          /* P3-04 */
+  'e2e_round357_seconds_tf.py',        /* R357: seconds-timeframe stall */
 ];
 
 /* ROUND355: suites that exist and CAN run, but are gated by nothing.

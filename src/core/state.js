@@ -41,9 +41,16 @@ const TF = [
   /* history depth (parity with the reference platform): deeper initial loads
      (providers now serve up to 25k bars) + "Load older bars" pagination on
      top of these — the old shallow counts starved both the demo and the
-     live-MT5 charts. */
+     live-MT5 charts.
+     ROUND357: seconds timeframes are the exception. Those bars are aggregated
+     from RAW TICKS, so the count IS the tick-window size: asking for 3000 S1
+     bars asks a live terminal to download 50 minutes of ticks before anything
+     is drawn. 900/900/1200/1200 gives 15min/45min/5h/10h of ticks — more than
+     a screen can show, and it keeps a timeframe switch inside the provider's
+     build budget (see SEC_TF_MAX_BARS in provider/mt5.py — the two must
+     agree; scripts/checks/round357_seconds_budget.py fails if they drift). */
   const COUNT_FOR = {
-    S1: 3000, S5: 3000, S15: 2500, S30: 2500,
+    S1: 900, S5: 900, S15: 1200, S30: 1200,
     M1: 5000, M3: 4000, M5: 4000, M15: 3000, M30: 2500, M45: 2000,
     H1: 2500, H2: 2000, H3: 1500, H4: 1500,
     D1: 1200, W1: 800, MN1: 500, MN3: 300, MN6: 250, MN12: 200,

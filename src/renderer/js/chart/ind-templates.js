@@ -130,32 +130,45 @@ export function buildTemplateRow(ctx) {
   /* Save as… — always available; this is how a type gets its first template. */
   const saveBtn = btn('Save as…', 'ind-tpl-save', 'Save the current settings as a template for this indicator type');
   saveBtn.addEventListener('click', () => {
-    const name = prompt('Template name for ' + type + ':', (IndTemplates.list(type)[0] || {}).name || 'My ' + type);
-    if (name == null) return;
-    const n = String(name).trim();
-    if (!n) return;
-    if (IndTemplates.list(type).length >= MAX_PER_TYPE) {
-      ctx.toast('Template limit reached for ' + type, 'err');
-      return;
-    }
-    const snap = ctx.snapshot ? ctx.snapshot() : {};
-    if (IndTemplates.save(type, n, snap)) {
-      ctx.toast('Template saved: ' + n, 'ok');
-      renderApply();
-    } else {
-      ctx.toast('Could not save that template', 'err');
-    }
+    /* ROUND357: window.prompt() does not exist in Electron's renderer — it
+       returns null and logs "prompt() is not supported." (seen in the user's
+       diagnostics log), so "Save as…" did nothing at all. U.promptDialog is the
+       project's own replacement and resolves the same contract. */
+    U.promptDialog('Template name for ' + type + ':',
+      (IndTemplates.list(type)[0] || {}).name || 'My ' + type).then((name) => {
+      if (name == null) return;
+      const n = String(name).trim();
+      if (!n) return;
+      if (IndTemplates.list(type).length >= MAX_PER_TYPE) {
+        ctx.toast('Template limit reached for ' + type, 'err');
+        return;
+      }
+      const snap = ctx.snapshot ? ctx.snapshot() : {};
+      if (IndTemplates.save(type, n, snap)) {
+        ctx.toast('Template saved: ' + n, 'ok');
+        renderApply();
+      } else {
+        ctx.toast('Could not save that template', 'err');
+      }
+    });
   });
 
   /* Default — factory values, applied through the caller's own reset so the
-     controls and the engine stay in step. */
+     controls and the engine stay in step.
+     ROUND357: this is the ONLY reset of the control values. The dialog's own
+     `ist-defaults` button is hidden while this row is present, so the two
+     "Default(s)" buttons the user saw are now one. */
   const defBtn = btn('Default', 'ind-tpl-default', 'Reset these controls to the script defaults');
   defBtn.addEventListener('click', () => {
     if (ctx.onDefault) ctx.onDefault();
   });
 
   /* Apply template ▾ — only rendered when the type HAS templates. A permanently
-     empty menu is worse than no menu. */
+     empty menu is worse than no menu.
+     ROUND357: ordering. Save / Apply / Default. Apply used to be appended at
+     the END of the row on every render, so the buttons reshuffled each time a
+     template was saved; it is now inserted before Default so the row reads in
+     the order a user acts. */
   function renderApply() {
     const old = wrap.querySelector('.ind-tpl-apply');
     if (old) old.remove();
@@ -164,6 +177,7 @@ export function buildTemplateRow(ctx) {
 
     const holder = U.el('div', 'ind-tpl-holder', wrap);
     holder.classList.add('ind-tpl-apply');
+    if (defBtn && defBtn.parentNode === wrap) wrap.insertBefore(holder, defBtn);
     const ab = U.el('button', 'dlg-btn dlg-ghost ind-tpl-apply-btn', holder);
     ab.type = 'button';
     ab.innerHTML = 'Apply template <span class="ind-tpl-caret">\u25BE</span>';
@@ -201,14 +215,15 @@ export function buildTemplateRow(ctx) {
         rn.title = 'Rename';
         rn.addEventListener('click', (e) => {
           e.stopPropagation();
-          const to = prompt('Rename template:', tpl.name);
-          if (to == null) return;
-          if (IndTemplates.rename(type, tpl.name, to)) {
-            ctx.toast('Renamed to ' + String(to).trim(), 'ok');
-            fillMenu();
-          } else {
-            ctx.toast('That name is taken or invalid', 'err');
-          }
+          U.promptDialog('Rename template:', tpl.name).then((to) => {
+            if (to == null) return;
+            if (IndTemplates.rename(type, tpl.name, to)) {
+              ctx.toast('Renamed to ' + String(to).trim(), 'ok');
+              fillMenu();
+            } else {
+              ctx.toast('That name is taken or invalid', 'err');
+            }
+          });
         });
         const dl = U.el('button', 'pu-star ind-tpl-del', row);
         dl.type = 'button';
@@ -221,6 +236,24 @@ export function buildTemplateRow(ctx) {
           ctx.toast('Deleted ' + tpl.name, 'ok');
           fillMenu();
           if (!IndTemplates.list(type).length) { holder.remove(); }
+        });
+      }
+      /* ROUND357: clearing EVERY template of a type used to be impossible from
+         here (only one at a time), and the dialog's separate "Defaults" button
+         looked like it did that but reset the CONTROL values instead — the user
+         reasonably read two "Default" buttons as one feature. This row clears the
+         saved templates only; the control reset is the single Default button. */
+      if (list.length > 1) {
+        const foot = U.el('div', 'ind-tpl-foot', menu);
+        const clear = U.el('button', 'ind-tpl-clear', foot);
+        clear.type = 'button';
+        clear.textContent = 'Clear all templates for this indicator';
+        clear.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!confirm('Delete all ' + list.length + ' templates for "' + type + '"?')) return;
+          for (const t of list.slice()) IndTemplates.remove(type, t.name);
+          ctx.toast('Cleared ' + list.length + ' templates', 'ok');
+          holder.remove();
         });
       }
     }

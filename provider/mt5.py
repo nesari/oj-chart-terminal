@@ -275,6 +275,30 @@ for _k in ('M1', 'M3', 'M5', 'M15', 'M30', 'H1', 'H2', 'H3', 'H4', 'D1', 'W1', '
 # a smaller native series (user requirement: app-side timeframe construction).
 AGG_TF = {'M45': ('M15', 3), 'MN3': ('MN1', 3), 'MN6': ('MN1', 6), 'MN12': ('MN1', 12)}
 S_TICK_SPAN = {'S1': 3600 * 3, 'S5': 3600 * 12, 'S15': 86400 * 3, 'S30': 86400 * 7}
+# ROUND357 (user: "switching to a seconds timeframe freezes for ~a minute and
+# then floods the log"): seconds bars are aggregated from RAW TICKS, and on a
+# live broker the terminal downloads tick history on demand *inside* the
+# MetaTrader5 C extension, which holds the GIL for the whole call. One
+# 21-hour copy_ticks_range (= 2500 S30 bars, the old request) froze the
+# provider loop: our pings went unanswered, the app's stall watchdog closed the
+# socket, `trade` timed out behind the single data worker, and the reconnect
+# tracebacks filled the log. Three bounds fix it:
+#   * SEC_TF_MAX_BARS caps how many second-bars one request may ask for; the
+#     tick window is proportional to it, so this caps the download.
+#   * the window is walked in TAIL_TICK_SLICE-second slices, newest first. The
+#     loop regains the GIL between slices, so it answers pings even while a
+#     cold terminal is still pulling tick history.
+#   * TICK_BUILD_BUDGET is a hard ceiling for one build. When it is hit the
+#     bars found so far are returned — a chart that draws a partial window and
+#     keeps filling in beats a frozen one, and paging/live ticks cover the rest.
+SEC_TF_MAX_BARS = {'S1': 900, 'S5': 900, 'S15': 1200, 'S30': 1200}
+TAIL_TICK_SLICE = {'S1': 900, 'S5': 1800, 'S15': 3600, 'S30': 3600}
+TICK_BUILD_BUDGET = 8.0
+# An empty tail build is remembered briefly: loadBars retries an empty answer
+# four times, 1.5s apart, and each retry used to start the same multi-second
+# tick download again.
+TICK_TAIL_MISS = {}
+TICK_TAIL_MISS_TTL = 8.0
 DIG_CACHE = {}
 TICK_CACHE = {}
 ENSURED = set()   # symbols we already symbol_select()-ed (Market Watch restore)
@@ -896,50 +920,112 @@ class MT5Broker(Broker):
         sym, info = ensure_symbol(symbol)
         if info is None:
             return []
+        cap = SEC_TF_MAX_BARS.get(tf)
+        if cap:
+            try:
+                count = max(1, min(int(count or 0), cap))
+            except Exception:
+                count = cap
         span = S_TICK_SPAN[tf]
         if to is not None:
-            # OLDER-HISTORY page for second timeframes: aggregate the RAW
-            # ticks of the window ending strictly before `to`
-            return self._tick_bars_span(sym, tf, count, span, to=int(to))
-        # tight window first: only as much tick history as the bars actually
-        # need (+30 min slack) -> fast loads on every seconds timeframe; widen
-        # to the full span only when the market was closed inside the tight
-        # window (weekend / session break) so TV-like older bars still show
-        tight = min(span, count * TF_SEC[tf] + 1800)
-        bars = self._tick_bars_span(sym, tf, count, tight)
-        if len(bars) < count:
-            wide = self._tick_bars_span(sym, tf, count, span)
-            if len(wide) > len(bars):
-                bars = wide
+            # OLDER-HISTORY page: ticks of the window ending strictly before
+            # `to`, sized to the page the caller asked for (+2 days of slack so
+            # a weekend gap does not empty the page) instead of the full span.
+            page_span = min(span, count * TF_SEC[tf] + 2 * 86400)
+            return self._tick_bars_window(sym, tf, count, page_span, to=int(to))
+        # a cold terminal answers [] until its tick base syncs; do not let the
+        # four client retries each start that sync
+        miss = TICK_TAIL_MISS.get((sym, tf))
+        if miss is not None and time.time() - miss < TICK_TAIL_MISS_TTL:
+            return []
+        bars = self._tick_bars_window(sym, tf, count, min(span, count * TF_SEC[tf] + 1800))
+        if not bars:
+            if len(TICK_TAIL_MISS) > 64:
+                TICK_TAIL_MISS.clear()
+            TICK_TAIL_MISS[(sym, tf)] = time.time()
+        else:
+            TICK_TAIL_MISS.pop((sym, tf), None)
         return bars
 
-    def _tick_bars_span(self, sym, tf, count, span, to=None):
-        # copy_ticks_range bounds MUST be tz-AWARE UTC datetimes. A naive
-        # utcfromtimestamp() value is re-interpreted in the machine's LOCAL
-        # timezone by the MetaTrader5 package -> on non-UTC machines (e.g.
-        # UTC+3:30) the whole window slides hours into the past: seconds
-        # history ends long before "now", the next live tick then appends a
-        # far-future bar and the seconds chart looks completely wrong.
-        if to is not None:
-            to = dt.datetime.fromtimestamp(int(to), tz=dt.timezone.utc)
-        else:
-            to = dt.datetime.fromtimestamp(server_now(), tz=dt.timezone.utc)
-        frm = to - dt.timedelta(seconds=span)
+    def _tick_bars_window(self, sym, tf, count, span, to=None):
+        """Aggregate the last `count` second-bars from ticks, walking the window
+        newest-first in bounded slices under a wall-clock budget (ROUND357).
+
+        Walking back also replaces the old "tight window, then the FULL 7-day
+        span when it came short" pair of downloads: a slice with no ticks
+        (market closed) grows the stride, so a weekend gap is crossed cheaply
+        while a busy window stays in small, GIL-friendly calls.
+        """
+        sec = TF_SEC[tf]
+        end = int(to) if to is not None else int(server_now())
+        start = end - int(span)
+        step = max(sec, int(TAIL_TICK_SLICE.get(tf, 3600)))
+        t0 = time.time()
+        chunks = []
+        found = 0
+        cur_to = end
+        truncated = False
+        while cur_to > start and found < count:
+            if time.time() - t0 > TICK_BUILD_BUDGET:
+                truncated = True
+                break
+            # bucket-aligned lower edge so a slice never splits one bar
+            cur_from = (cur_to - step) // sec * sec
+            if cur_from < start:
+                cur_from = start
+            pairs = self._tick_pairs(sym, cur_from, cur_to, end=end)
+            if pairs:
+                got = aggregate_ticks(pairs, tf, count, lambda p: p)
+                if got:
+                    chunks.append(got)
+                    found += len(got)
+            else:
+                # nothing traded in this slice: jump further back per miss
+                step = min(max(step, sec) * 2, 6 * 3600)
+            cur_to = cur_from
+        if truncated:
+            try:
+                print('ROUND357: %s %s partial build %d/%d bars in %.1fs '
+                      '(tick window capped)' % (sym, tf, found, count, time.time() - t0),
+                      flush=True)
+            except Exception:
+                pass
+        if not chunks:
+            return []
+        merged = {}
+        for chunk in reversed(chunks):        # oldest chunk first
+            for b in chunk:
+                merged[b['time']] = b
+        return [merged[t] for t in sorted(merged)][-count:]
+
+    def _tick_pairs(self, sym, frm, to, end=None):
+        """Raw (epoch, bid) ticks in [frm, to), with `end` as an exclusive cap.
+
+        copy_ticks_range bounds MUST be tz-AWARE UTC datetimes. A naive
+        utcfromtimestamp() value is re-interpreted in the machine's LOCAL
+        timezone by the MetaTrader5 package -> on non-UTC machines (e.g.
+        UTC+3:30) the whole window slides hours into the past: seconds history
+        ends long before "now", the next live tick then appends a far-future
+        bar and the seconds chart looks completely wrong.
+        """
+        frm_dt = dt.datetime.fromtimestamp(int(frm), tz=dt.timezone.utc)
+        to_dt = dt.datetime.fromtimestamp(int(to), tz=dt.timezone.utc)
         try:
-            ticks = mt5.copy_ticks_range(sym, frm, to, mt5.COPY_TICKS_ALL)
+            ticks = mt5.copy_ticks_range(sym, frm_dt, to_dt, mt5.COPY_TICKS_ALL)
         except Exception:
             return []
         if ticks is None or len(ticks) == 0:
             return []
+        limit = int(end if end is not None else to)
         pairs = []
         for t in ticks[-200000:]:
             px = float(t['bid']) if t['bid'] else (float(t['last']) if t['last'] else 0.0)
             if px > 0:
                 tt = int(t['time'])
-                if to is not None and tt >= int(to.timestamp()):
+                if tt >= limit:
                     continue
                 pairs.append((tt, px))
-        return aggregate_ticks(pairs, tf, count, lambda p: p)
+        return pairs
 
     def search(self, query):
         # ROUND 35: the MT5 wildcard filter (symbols_get('*q*')) is

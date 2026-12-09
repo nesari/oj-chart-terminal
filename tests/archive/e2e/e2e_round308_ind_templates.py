@@ -175,6 +175,19 @@ def main():
             check('Apply template is ABSENT before any template exists (no dead menu)',
                   not st.get('hasApply'), st.get('hasApply'))
 
+            # ROUND357: the dialog used to show TWO reset controls — the template
+            # row's "Default" and the action bar's "Defaults" — which the user read
+            # as a duplicate feature. Exactly one may be visible now.
+            resets = page.evaluate("""() => {
+              const dlg = document.querySelector('.ind-settings');
+              const vis = (b) => b && b.offsetParent !== null && !b.classList.contains('hidden');
+              return [...dlg.querySelectorAll('button')]
+                .filter((b) => /^defaults?$/i.test((b.textContent || '').trim()))
+                .filter(vis).map((b) => b.textContent.trim());
+            }""")
+            check('exactly ONE visible reset button', len(resets) == 1, resets)
+            check('and it is labelled "Default" (singular)', resets == ['Default'], resets)
+
             # ---------------- save a template through the UI -------------------
             print('  -- saving a template through the UI --')
             # Change an input FIRST, otherwise the template captures the default
@@ -191,12 +204,33 @@ def main():
             }""")
             check('an input was changed to 21 before saving', changed.get('value') == '21', changed)
 
-            page.evaluate("() => { window.prompt = () => 'My RSI'; }")
+            # ROUND357: "Save as…" used to call window.prompt(), which Electron
+            # does not implement — it returned null and logged "prompt() is not
+            # supported", so the button did nothing. It now opens the app's own
+            # prompt dialog. This suite therefore DRIVES THAT DIALOG; stubbing
+            # window.prompt here would test a code path the product no longer has.
             page.evaluate("""() => {
               const b = document.querySelector('.ind-tpl-save');
               if (b) b.click();
             }""")
-            page.wait_for_timeout(400)
+            settle(page, "() => !!document.querySelector('.u-prompt-dlg')", 8000)
+            prompt_ok = page.evaluate("""() => {
+              const p = document.querySelector('.u-prompt-dlg');
+              if (!p) return { open: false };
+              const inp = p.querySelector('.u-prompt-input');
+              if (!inp) return { open: true, input: false };
+              inp.value = 'My RSI';
+              p.querySelector('.u-prompt-ok').click();
+              return {
+                open: true, input: true,
+                settingsAlive: !!document.querySelector('.ind-settings'),
+              };
+            }""")
+            check('Save as… opens the in-app prompt dialog (not window.prompt)', prompt_ok.get('open'), prompt_ok)
+            check('the prompt has a text input', prompt_ok.get('input'), prompt_ok)
+            check('the settings dialog SURVIVES the prompt (prompt stacks, does not wipe the layer)',
+                  prompt_ok.get('settingsAlive'), prompt_ok)
+            settle(page, "() => !document.querySelector('.u-prompt-dlg')", 8000)
             store = page.evaluate(STORE_JS)
             ok_saved = any(any(t.get('name') == 'My RSI' for t in v) for v in store.values())
             check('the template landed in mt5_ind_tpl under the script-id type', ok_saved, list(store.keys()))

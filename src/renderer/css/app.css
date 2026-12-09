@@ -2445,6 +2445,14 @@ body.theme-light .pn-kw { color: #1e53e5; }
 }
 .ind-tpl-ren:hover, .ind-tpl-del:hover { color: var(--text); background: var(--panel2); }
 .ind-tpl-ren svg, .ind-tpl-del svg { width: 14px; height: 14px; }
+/* ROUND357: the "clear every template" row sits at the bottom of the Apply menu,
+   separated from the per-template rows so it cannot be hit by accident. */
+.ind-tpl-foot { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+.ind-tpl-clear {
+  width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
+  color: var(--red); font-size: 11px; padding: 5px 8px; border-radius: 4px;
+}
+.ind-tpl-clear:hover { background: var(--panel2); }
 
 /* ---------- shared empty state (ROUND309 / roadmap P0-05) ----------
    Before this, five panels each invented a class for "there is nothing here"

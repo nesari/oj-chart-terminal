@@ -95,21 +95,28 @@ const U = {
     return new Promise((resolve) => {
       const layer = document.getElementById('popup-layer');
       if (!layer) { resolve(null); return; } // defensive: layer always exists in practice
-      U.clear(layer);
-      const back = U.el('div', 'dialog-backdrop', layer);
+      /* ROUND357: the prompt STACKS on top of whatever dialog opened it.
+         Before this, it called U.clear(layer) — so "Save as…" inside the
+         indicator-settings dialog (which also mounts in #popup-layer) deleted
+         that dialog, saved the template into a store nobody could see, and
+         left the user with a blank popup layer. Removing only our own backdrop
+         keeps the parent dialog alive; Enter/Escape are captured so the
+         parent's key handler never sees the same keystroke. */
+      const back = U.el('div', 'dialog-backdrop u-prompt-layer', layer);
       const dlg = U.el('div', 'dialog u-prompt-dlg', back);
       let settled = false;
       const finish = (val) => {
         if (settled) return;
         settled = true;
-        layer.classList.add('hidden');
-        U.clear(layer);
-        document.removeEventListener('keydown', onKey);
+        back.remove();
+        /* hide the layer only if the prompt was the last thing in it */
+        if (!layer.querySelector('.dialog-backdrop, .dialog')) layer.classList.add('hidden');
+        document.removeEventListener('keydown', onKey, true);
         resolve(val);
       };
       const onKey = (e) => {
-        if (e.key === 'Escape') { e.stopPropagation(); finish(null); }
-        else if (e.key === 'Enter') { e.stopPropagation(); finish(input.value); }
+        if (e.key === 'Escape') { e.stopPropagation(); e.stopImmediatePropagation(); finish(null); }
+        else if (e.key === 'Enter') { e.stopPropagation(); e.stopImmediatePropagation(); finish(input.value); }
       };
       dlg.innerHTML = `<h3>${U.esc(message)}<button class="mini-btn dlg-x" title="Close">✕</button></h3>
         <input type="text" class="u-prompt-input">
@@ -123,7 +130,7 @@ const U = {
       dlg.querySelector('.u-prompt-cancel').addEventListener('click', () => finish(null));
       dlg.querySelector('.u-prompt-ok').addEventListener('click', () => finish(input.value));
       back.addEventListener('mousedown', (e) => { if (e.target === back) finish(null); });
-      document.addEventListener('keydown', onKey);
+      document.addEventListener('keydown', onKey, true);
       layer.classList.remove('hidden');
       input.focus();
       input.select();
