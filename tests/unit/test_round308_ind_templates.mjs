@@ -315,7 +315,12 @@ const reset = () => globalThis.localStorage.clear();
   const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const tpl = fs.readFileSync(path.join(ROOT, 'src/renderer/js/chart/pine-ui/templates.js'), 'utf8');
   ok(/buildTemplateRow\(/.test(tpl), 'the settings dialog calls buildTemplateRow');
-  ok(/dlgActions && tplRow/.test(tpl), 'the row is inserted above the action bar');
+  /* ROUND359: the row goes INSIDE the action bar, right after Remove — the user
+     reported it had become a separate block above the buttons. */
+  ok(/dlgActions\.insertBefore\(tplRow, removeBtn \? removeBtn\.nextSibling/.test(tpl),
+    'the row is inserted into the action bar immediately after Remove');
+  ok(!/dlg\.insertBefore\(tplRow, dlgActions\)/.test(tpl),
+    'and it is no longer a separate block above the action bar');
   ok(/onApply:\s*\(snap\)/.test(tpl), 'the dialog handles Apply');
   /* ROUND358: the row no longer reaches a hidden Defaults button by class; it
      calls the dialog's reset function directly, so there is ONE reset path. */

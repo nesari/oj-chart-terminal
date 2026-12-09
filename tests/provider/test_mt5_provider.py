@@ -248,6 +248,46 @@ class ProviderHarness(unittest.TestCase):
             self.assertEqual(b.get_bars('EURUSD', 'S30', 1200), [])
         self.assertEqual(len(calls), first, calls)
 
+    # ---- ROUND359: fetch_range must not rot after a rename ----------------
+    # User report: on S5 the candles stopped drawing and only the price line
+    # moved, with `AttributeError: 'MT5Broker' object has no attribute
+    # '_tick_bars_span'` in the log. ROUND357 renamed the builder to
+    # `_tick_bars_window` but left ONE call site on the old name; `fetch_range`
+    # caught the AttributeError and returned [], so every rebuild of the
+    # FORMING bar produced no bars — the last candle froze while ticks kept
+    # moving the price line, and axis-guard logged a divergence every 3s.
+    #
+    # The rename-proof test is deliberately name-agnostic: it walks the class
+    # and fails if any method calls `self._something(...)` that the class does
+    # not define. That catches the NEXT rename, not just this one.
+    def test_no_method_calls_a_missing_self_method(self):
+        mod, _ = self.load()
+        import inspect
+        import re
+        missing = []
+        for name, fn in inspect.getmembers(mod.MT5Broker, inspect.isfunction):
+            try:
+                src = inspect.getsource(fn)
+            except (OSError, TypeError):
+                continue
+            for attr in re.findall(r'\bself\.(_[A-Za-z0-9_]+)\s*\(', src):
+                if not hasattr(mod.MT5Broker, attr):
+                    missing.append('%s -> %s' % (name, attr))
+        self.assertEqual(missing, [], 'methods call undefined self methods: %s' % missing)
+
+    def test_seconds_fetch_range_returns_bars(self):
+        """`fetch_range` is the path chart_cache uses to rebuild the forming bar.
+        If it answers [] the chart freezes on its last candle even though ticks
+        keep arriving, which is exactly the reported symptom."""
+        sc = make_scenario(synthetic_tick_span=3 * 86400, synthetic_tick_step=5)
+        mod, _ = self.load(sc)
+        b = self.broker_obj(mod)
+        end = (int(time.time()) // 5) * 5
+        rows = b.fetch_range('EURUSD', 'S5', end - 600, end)
+        self.assertGreater(len(rows), 0, 'fetch_range returned no S5 bars')
+        self.assertTrue(all(r['time'] % 5 == 0 for r in rows), [r['time'] for r in rows[:4]])
+        self.assertTrue(all(end - 600 <= r['time'] < end for r in rows))
+
     def test_seconds_older_page_is_bounded_and_strictly_older(self):
         sc = make_scenario(synthetic_tick_span=7 * 86400, synthetic_tick_step=10)
         mod, _ = self.load(sc)

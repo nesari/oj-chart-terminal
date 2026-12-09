@@ -870,7 +870,20 @@ function openSettingsDialog(pane, inst, hooks) {
           } catch (e) {}
         },
       });
-      if (dlgActions && tplRow) dlg.insertBefore(tplRow, dlgActions);
+      /* ROUND359 (user report): "the Defaults button was supposed to be next to
+         Remove, now it is above it." The row used to be inserted as a full-width
+         block BEFORE `.dlg-actions`, so it read as its own toolbar. It is now a
+         flex item INSIDE the action bar, immediately after Remove; the spacer
+         still pushes Ok to the right edge. CSS strips the row's top border when
+         it lives there (see `.dlg-actions .ind-tpl`). */
+      /* ROUND359 (user report): "the Defaults button was supposed to be next to
+         Remove, now it is above it." The row used to be inserted as a full-width
+         block BEFORE `.dlg-actions`, so it read as its own toolbar. It is now a
+         flex item INSIDE the action bar, immediately after Remove; the spacer
+         still pushes Ok to the right edge. CSS strips the row's top border when
+         it lives there (see `.dlg-actions .ind-tpl`). */
+      const removeBtn = dlg.querySelector('.ist-remove');
+      if (dlgActions && tplRow) dlgActions.insertBefore(tplRow, removeBtn ? removeBtn.nextSibling : dlgActions.firstChild);
       else if (tplRow) dlg.appendChild(tplRow);
       /* ROUND358: the dialog's separate "Defaults" button is GONE (not merely
          hidden): everything it did lives in the row's single menu, so there is

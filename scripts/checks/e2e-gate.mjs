@@ -178,6 +178,7 @@ const PANEL_SUITES = [
   'e2e_round316_sweep.py',             /* P13-03 */
   'e2e_round316_delivery.py',          /* P3-04 */
   'e2e_round357_seconds_tf.py',        /* R357: seconds-timeframe stall */
+  'e2e_round359_seconds_forming.py',   /* R359: the forming bar froze */
 ];
 
 /* ROUND355: suites that exist and CAN run, but are gated by nothing.
@@ -299,18 +300,30 @@ const HISTORICAL = [
   'e2e_round253_icons.py',
   'e2e_round255_style3.py',
   'e2e_round256_style4.py',
+  /* ROUND359: measured green with `npm run check:e2e:stale` and moved out of
+     STALE — the manifest gate refuses a stale entry that has started passing. */
+  'e2e_round155_tables.py',
+  'e2e_round193_logs.py',
+  'e2e_round197_intdiv.py',
+  'e2e_round198_tickmodel.py',
+  'e2e_round231_period.py',
+  'e2e_round233_nzbool.py',
+  'e2e_round234_offset.py',
 ];
 
 /* The survey that split HISTORICAL from STALE (scripts/checks/historical-survey.py,
  * 2026-12-07). Kept as data, not prose, so the manifest gate can compare the
  * recorded result with the lists instead of trusting a comment in a document. */
 const HISTORICAL_SURVEY = {
-  date: '2026-12-07',
+  date: '2026-12-09',
   ran: 100,
-  green: 79,
-  broken: 21,
+  green: 86,
+  broken: 14,
   /* one of the 21 was a dead helper user, moved to UNDEAD rather than parked */
-  stale: 20,
+  stale: 13,
+  /* ROUND359: seven of the 2026-12-07 stale entries were re-measured green
+     (155/193/197/198/231/233/234) and moved to HISTORICAL; the counts above
+     record that follow-up measurement, not the original survey. */
 };
 
 /* Suites that no longer pass. The survey that measured the list found these
@@ -330,16 +343,9 @@ const STALE = [
   'e2e_round131_tv_ui.py',
   'e2e_round132_replay_topbar.py',
   'e2e_round145_stress.py',
-  'e2e_round155_tables.py',
   'e2e_round179_dock.py',
   'e2e_round181_tooltip.py',
-  'e2e_round193_logs.py',
-  'e2e_round197_intdiv.py',
-  'e2e_round198_tickmodel.py',
   'e2e_round226_dynamic.py',
-  'e2e_round231_period.py',
-  'e2e_round233_nzbool.py',
-  'e2e_round234_offset.py',
   'e2e_round242_toolbar.py',
   'e2e_round243_lines.py',
   'e2e_round244_elliott.py',

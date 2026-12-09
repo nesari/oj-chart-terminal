@@ -81,7 +81,7 @@
 
 ### ۱.۴ گیت‌های موجود (نباید قرمز شوند)
 ```
-npm run verify      → 233/233 واحد + mt5 (۲۵ تست) + smoke
+npm run verify      → 233/233 واحد + mt5 (27 تست) + smoke
 npm run check:e2e   → 24/24 سوئیت Playwright
 npm run check:e2e:panels → 44/44 سوئیت پنل
 npm run check:e2e:historical → 79 سوئیت قدیمی سبز (دستی، نه CI)

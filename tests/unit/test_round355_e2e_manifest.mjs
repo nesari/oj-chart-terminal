@@ -67,7 +67,12 @@ console.log('[1] the manifest lists exist and are well-formed');
   ok(LISTS.CURATED.length >= 20, 'CURATED is populated (' + LISTS.CURATED.length + ')');
   ok(LISTS.PANEL_SUITES.length >= 40, 'PANEL_SUITES is populated (' + LISTS.PANEL_SUITES.length + ')');
   ok(LISTS.HISTORICAL.length >= 70, 'HISTORICAL is populated (' + LISTS.HISTORICAL.length + ')');
-  ok(LISTS.STALE.length >= 15, 'STALE is populated (' + LISTS.STALE.length + ')');
+  /* STALE is the only list that is EXPECTED to shrink: entries leave it for
+     HISTORICAL as they get fixed (ROUND359 moved seven). The floor is an
+     anti-empty guard, so it follows the real list down instead of pretending the
+     list is still 15 long — the count equality against the survey is the check
+     that actually matters. */
+  ok(LISTS.STALE.length >= 10, 'STALE is populated (' + LISTS.STALE.length + ')');
   ok(LISTS.UNDEAD.length >= 20, 'UNDEAD is populated (' + LISTS.UNDEAD.length + ')');
   ok(LISTS.HELPERS.length === 3, 'HELPERS names the three shared modules', LISTS.HELPERS);
   for (const [name, arr] of Object.entries(LISTS)) {

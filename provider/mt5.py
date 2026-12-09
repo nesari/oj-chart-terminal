@@ -810,7 +810,12 @@ class MT5Broker(Broker):
             while a < to and n < _MAX_SLICE_COUNT:
                 b = min(a + cap, to)
                 try:
-                    out.extend(self._tick_bars_span(sym, tf, MAX_BARS_REQ, b - a, to=b))
+                    # ROUND359: this call site kept the pre-ROUND357 method name;
+                    # every seconds-timeframe `fetch_range` therefore raised
+                    # AttributeError, returned [], and the chart's rebuild of the
+                    # forming bar silently got no bars — the candles froze while
+                    # only the live price line moved.
+                    out.extend(self._tick_bars_window(sym, tf, MAX_BARS_REQ, b - a, to=b))
                 except Exception:
                     traceback.print_exc()
                 a = b

@@ -93,6 +93,16 @@ console.log('[3] the provider builds seconds bars in bounded, GIL-friendly slice
   ok(/TICK_TAIL_MISS/.test(mt5),
     'an empty tail result is remembered (the client retries four times)');
   ok(/tt >= limit/.test(mt5), 'a page request still excludes its own `to` bar');
+  /* ROUND359 (user report: S5 candles stopped drawing, only the price line
+     moved, log full of AttributeError '... has no attribute _tick_bars_span').
+     ROUND357 renamed the builder and missed this ONE call site inside
+     fetch_range. Every rebuild of the forming bar answered [], so the last
+     candle froze forever while ticks kept moving the price line. Pin the call
+     site itself, not just "some builder exists". */
+  ok(!/_tick_bars_span\b/.test(mt5.replace(/^[ \t]*#.*$/gm, '')),
+    'no call site still uses the pre-ROUND357 method name');
+  ok(/out\.extend\(self\._tick_bars_window\(sym, tf, MAX_BARS_REQ, b - a, to=b\)\)/.test(mt5),
+    'fetch_range builds each slice with the real builder');
 }
 
 console.log('[4] the work still runs off the event loop');

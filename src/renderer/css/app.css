@@ -2422,6 +2422,14 @@ body.theme-light .pn-kw { color: #1e53e5; }
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   border-top: 1px solid var(--border); margin-top: 10px; padding-top: 9px;
 }
+/* ROUND359 (user report): inside the action bar the row keeps NO box of its own —
+   no top border, no margins, no wrapping — so the Defaults button sits on the
+   same line, immediately after Remove, exactly where the old one was. The menu
+   still opens upward, over the dialog body. */
+.dlg-actions .ind-tpl {
+  border-top: 0; margin: 0; padding: 0; flex-wrap: nowrap; flex: 0 0 auto;
+}
+.dlg-actions .ind-tpl .dlg-btn { font-size: 13px; }
 .ind-tpl .dlg-btn { font-size: 12px; }
 .ind-tpl-holder { position: relative; }
 .ind-tpl-caret { font-size: 9px; opacity: .7; margin-left: 2px; }

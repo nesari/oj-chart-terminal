@@ -60,13 +60,23 @@ TABS_JS = """() => {
   const visRows = document.querySelectorAll('.pine-vis .pine-inp').length;
   const tfRow = !!document.querySelector('.pine-tf-row');
   const defBtn = !!document.querySelector('.ind-tpl-open');
-  /* ROUND358: the row sits ABOVE the action bar (Remove / Ok), not between them */
+  /* ROUND359 (user report): the Defaults button belongs NEXT TO Remove, not on a
+     line above the actions. Three facts, all from the real dialog: the row is a
+     child of `.dlg-actions`, it sits directly after Remove, and the two are on
+     the same visual line (same vertical centre within a couple of pixels). */
   const rowEl = document.querySelector('.ind-tpl');
   const actEl = document.querySelector('.ind-settings .dlg-actions');
-  const rowAboveActions = !!(rowEl && actEl && (rowEl.compareDocumentPosition(actEl) & Node.DOCUMENT_POSITION_FOLLOWING));
+  const remEl = document.querySelector('.ind-settings .ist-remove');
+  const rowInActions = !!(rowEl && actEl && rowEl.parentElement === actEl);
+  const rowAfterRemove = !!(rowEl && remEl && rowEl.previousElementSibling === remEl);
+  let sameLine = false;
+  if (rowEl && remEl) {
+    const a = rowEl.getBoundingClientRect(), b = remEl.getBoundingClientRect();
+    sameLine = Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) <= 8;
+  }
   const initHidden = getComputedStyle(document.querySelector('.pine-style')).display === 'none'
     && getComputedStyle(document.querySelector('.pine-vis')).display === 'none';
-  return { tabs, styleRows, visRows, tfRow, defBtn, rowAboveActions, initHidden };
+  return { tabs, styleRows, visRows, tfRow, defBtn, rowInActions, rowAfterRemove, sameLine, initHidden };
 }"""
 
 EYE_OFF_JS = """() => {
@@ -299,8 +309,11 @@ def main():
             check('visibility rows cover TF ladder', t['visRows'] >= 15, t['visRows'])
             check('timeframe row present', t['tfRow'] is True, t['tfRow'])
             check('the Defaults menu button is in the dialog', t['defBtn'] is True, t['defBtn'])
-            check('the template row sits above the action bar', t['rowAboveActions'] is True,
-                  t['rowAboveActions'])
+            check('the template row lives INSIDE the action bar', t['rowInActions'] is True,
+                  t['rowInActions'])
+            check('it sits immediately after Remove', t['rowAfterRemove'] is True,
+                  t['rowAfterRemove'])
+            check('and on the same line as Remove', t['sameLine'] is True, t['sameLine'])
             check('style/vis bodies hidden on open (CSP-safe)', t['initHidden'] is True, t['initHidden'])
             nrows = page.evaluate(EYE_OFF_JS)
             page.wait_for_timeout(2500)
