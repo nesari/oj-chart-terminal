@@ -175,10 +175,20 @@ jobs:
           # it must also refuse to publish an EMPTY release: if every platform
           # failed, there is nothing to ship and this is the right place to say so
           # loudly, instead of creating a release page with no downloads.
-          if ! ls *.exe *.dmg *.AppImage >/dev/null 2>&1; then
+          #
+          # ROUND359b: the first version of this guard was WRONG — `ls *.exe
+          # *.dmg *.AppImage` exits non-zero if ANY glob has no match, so a
+          # perfectly good Windows+Linux release was rejected because macOS was
+          # cancelled and there was no *.dmg. `nullglob` makes an unmatched glob
+          # vanish instead of staying literal, so the array is empty only when NO
+          # installer exists at all.
+          shopt -s nullglob
+          installers=( *.exe *.dmg *.AppImage )
+          if [ ${#installers[@]} -eq 0 ]; then
             echo "::error::no installer assets were produced by any platform — refusing to publish an empty release"
             exit 1
           fi
+          echo "installers to publish: ${installers[*]}"
 
       - name: Create release
         uses: softprops/action-gh-release@v2

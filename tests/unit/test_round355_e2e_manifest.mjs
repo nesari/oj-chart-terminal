@@ -318,6 +318,17 @@ console.log('[8c] the release job cannot silently skip on a tag');
   ok(!!collect && /no installer assets were produced/.test(collect[1]),
     'and it fails loudly when no platform produced an installer');
   ok(!!collect && /exit 1/.test(collect[1]), 'with a non-zero exit, not a warning');
+  /* ROUND359b: the guard must NOT be `ls *.exe *.dmg *.AppImage`. That exits
+     non-zero when ANY glob is unmatched, so a good Windows+Linux release was
+     rejected because macOS was cancelled and there was no *.dmg. `nullglob`
+     makes an unmatched glob vanish, so "empty" means genuinely empty. */
+  const collectBody = collect ? collect[1] : '';
+  /* comments explain the old shape; only CODE is pinned */
+  const collectCode = collectBody.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  ok(/shopt -s nullglob/.test(collectCode),
+    'the empty check uses nullglob (an unmatched glob must not count as "no installers")');
+  ok(!/ls \*\.exe/.test(collectCode),
+    'and does not test the installers with a multi-glob ls');
 }
 
 console.log('[8d] the macOS runner is not a blocker for the Windows/Linux gate');
