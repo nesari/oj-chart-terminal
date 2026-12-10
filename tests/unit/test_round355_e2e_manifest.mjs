@@ -339,6 +339,38 @@ console.log('[8d] the macOS runner is not a blocker for the Windows/Linux gate')
   ok(/npm run verify/.test(mac), 'and runs the same full gate');
   ok(!/continue-on-error/.test(mac),
     'a real macOS failure is still a failed run');
+  /* ROUND359: the tag run duplicates the branch run of the same commit and is
+     the one that keeps dying on arm64 capacity (1.9.288: main green, tag never
+     acquired a runner). It is excluded so a release is not marked red by
+     infrastructure; a branch push still verifies every commit on macOS. */
+  ok(/tags-ignore:\s*\n\s*- '\*\*'/.test(mac),
+    'a redundant tag run is excluded (the same commit ran on the branch)');
+  ok(/^  push:/m.test(mac), 'branch pushes still run the macOS gate');
+}
+
+console.log('[8e] HISTORICAL is actually RUN by a gate, not just named');
+{
+  /* ROUND359: HISTORICAL meant "measured green, run by nothing" — 99 suites
+     nobody executed. The STALE list showed the cost of that arrangement: three
+     real product bugs sat behind it for a month. An entry that no gate runs is
+     a comment, not a test, so the list must be wired to a CI job. */
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  const job = /^  historical:\n([\s\S]*?)(?=^  [a-z-]+:$)/m.exec(ci);
+  ok(!!job, 'ci.yml has a historical job');
+  ok(!!job && /check:e2e:historical/.test(job[1]), 'and it runs check:e2e:historical');
+  /* Sharded, not serialised: ~1208s measured total would eat a whole job budget
+     and put the whole list behind one slow suite. */
+  ok(!!job && /--shard \$\{\{ matrix\.shard \}\}\//.test(job[1]),
+    'it shards the list through the deterministic N/M partition');
+  ok(!!job && /matrix:\s*\n\s*shard:\s*\[[0-9, ]+\]/.test(job[1]),
+    'the shard count is a matrix, so the shards run in parallel');
+  ok(!!job && /fail-fast: false/.test(job[1]),
+    'one slow shard does not cancel its siblings');
+  /* And the Linux job must not also run it — the point was to spread the load. */
+  const linux = /^  linux:\n([\s\S]*?)$/m.exec(ci);
+  ok(!!linux && !/check:e2e:historical/.test(linux[1]),
+    'the full-verify job does not run the historical list inline');
 }
 
 console.log('[9] every STALE suite can still be identified and revived deliberately');

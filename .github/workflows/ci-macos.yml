@@ -11,8 +11,18 @@ name: CI (macOS)
 # The Windows ci.yml still runs the full gate on every push; this workflow is the
 # third platform, not the primary gate.
 
+# ROUND359: a TAG push is excluded. The verified tree is the same commit that was
+# already pushed to the branch moments earlier, so the tag run adds no new
+# information — but it is the run that keeps dying on arm64 capacity, turning a
+# green release into a red check mark on the tag (1.9.288 did exactly that: the
+# `main` run of the same SHA passed, the tag run never got a runner). Excluding
+# tags removes a redundant signal, NOT a platform: every commit is still verified
+# on macOS before it can be tagged. This does not silence failures — a real macOS
+# error on a branch still fails the run.
 on:
   push:
+    tags-ignore:
+      - '**'
     paths-ignore:
       - '**.md'
       - 'docs/**'

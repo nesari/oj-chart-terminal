@@ -241,9 +241,18 @@ def main():
 
             print('[5] pixel proof + UI stays interactive')
             # the Ok-rebuild repaints after the full pass — poll generously
+            #
+            # ROUND359: this kept the LAST sample instead of the BEST one. The
+            # loop reassigned `pix` on every poll, so a sample taken while the
+            # canvas was mid-repaint (blank frame) became the verdict even when an
+            # earlier poll had thousands of inked pixels — a load-sensitive flake
+            # that passed 3/3 solo and failed once inside the 99-suite run. Keep
+            # the max, and force a frame so the loop cannot sit on a stale paint.
             pix = None
+            best = None
             for _ in range(22):
                 pg.wait_for_timeout(1000)
+                pg.evaluate("() => { if (window.__app && window.__app.Manager && window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
                 pix = pg.evaluate("""() => {
                   const pane = window.__pane;
                   const cv = pane._pineCanvases && pane._pineCanvases.fg;
@@ -254,9 +263,11 @@ def main():
                   for (let i = 3; i < img.length; i += 4) if (img[i] > 8) colored++;
                   return { colored };
                 }""")
+                if pix and (not best or pix['colored'] > best['colored']):
+                    best = pix
                 if pix and pix['colored'] > 3000:
                     break
-            check('foreground canvas painted (boxes visible)', pix and pix['colored'] > 3000, pix)
+            check('foreground canvas painted (boxes visible)', best and best['colored'] > 3000, best)
             pg.screenshot(path=os.path.join(SHOTS, 'r78-zones.png'))
             pg.click('#indicators-btn')
             pg.wait_for_timeout(400)
