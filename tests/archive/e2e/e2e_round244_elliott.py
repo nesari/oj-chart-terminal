@@ -72,12 +72,16 @@ SCHEMA_JS = """() => {
   const d = list[list.length - 1];
   const pane = A.App.activePane;
   A.DrawSettings.open(pane, d);
-  const dlg = document.querySelector('.dialog');
+  /* ROUND359: `document.querySelector('.dialog')` returned the FIRST dialog in
+     the DOM (often the login shell's leftover), so this read the wrong element
+     and reported "no Ratios" for a dialog that has it. Target the drawing
+     settings dialog by id, the same way e2e_round254 does. */
+  const dlg = document.querySelector('#draw-settings-dialog');
   const txt = dlg ? dlg.textContent : '';
   const has = txt.indexOf('Ratios') >= 0;
   const x = dlg ? dlg.querySelector('.dlg-x') : null;
   if (x) x.click();
-  return { has, type: d.type };
+  return { has, type: d.type, found: !!dlg };
 }"""
 
 def main():

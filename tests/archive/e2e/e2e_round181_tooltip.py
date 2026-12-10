@@ -89,11 +89,21 @@ def main():
             check('tooltip favorable excursion', 'Favorable excursion' in tip, tip[:200])
             check('tooltip adverse excursion', 'Adverse excursion' in tip, tip[:200])
             check('tooltip TV date', tip.count(',') >= 3, tip[:200])
-            check('tooltip click hint', 'Click to show on chart' in tip, tip[:200])
-            page.click('#tst-perf .tst-tip:not(.hidden)')
+            # ROUND359: the tooltip used to say "Click to show on chart" and a
+            # click anywhere jumped the chart. It now offers TWO explicit buttons
+            # ("Show on chart" / "Show in trades"), because one label cannot
+            # describe both destinations, and a bare click selects the trade in
+            # the list instead of moving the chart under the cursor. Assert the
+            # affordance that exists.
+            check('tooltip offers "Show on chart"',
+                  'Show on chart' in tip, tip[:240])
+            check('tooltip offers "Show in trades"',
+                  'Show in trades' in tip, tip[:240])
+            page.click('#tst-perf .tst-tip:not(.hidden) .tst-tip-btn')
             page.wait_for_timeout(800)
             body_txt = page.text_content('body') or ''
-            check('click jumps the chart (toast)', 'Go to Date' in body_txt, body_txt[-200:])
+            check('the jump button reaches the chart (Go to Date)',
+                  'Go to Date' in body_txt, body_txt[-200:])
             h = page.evaluate("() => { const r = document.querySelector('#tst-perf rect.tst-p-long, #tst-perf rect.tst-p-short, #tst-perf rect.tst-p-flat'); return r ? r.getAttribute('height') : null; }")
             check('position strip is thin (3px)', h == '3', h)
             check('time ticks present', len(page.query_selector_all('#tst-perf text.tst-axt')) >= 4)

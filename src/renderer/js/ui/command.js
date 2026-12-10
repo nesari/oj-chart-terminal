@@ -286,8 +286,19 @@ Command.open = function (initial) {
   els.layer.classList.remove('hidden');
   els.inp.value = initial == null ? '' : String(initial);
   render(els.inp.value);
-  /* focus after paint — a dialog opened from a keydown must not steal the key */
-  setTimeout(() => { try { els.inp.focus(); els.inp.select(); } catch (e) {} }, 0);
+  /* focus after paint — a dialog opened from a keydown must not steal the key.
+     ROUND359: the deferred focus used to be the ONLY attempt, so anything that
+     inspected or interacted with the palette in the same turn saw an unfocused
+     input (the archived suite masked it with fixed sleeps). Focus now also runs
+     synchronously when the palette is already visible, and the deferred pass
+     stays as the paint-safe retry for the opening keystroke. */
+  try { if (els.back.isConnected && !els.back.classList.contains('hidden')) els.inp.focus(); } catch (e) {}
+  setTimeout(() => {
+    /* only steal focus if the palette is still open — a user who pressed Esc in
+       the same tick must not get it back */
+    if (!Command._open) return;
+    try { els.inp.focus(); els.inp.select(); } catch (e) {}
+  }, 0);
   return true;
 };
 

@@ -193,7 +193,15 @@ def main():
             page.wait_for_timeout(200)
             a = page.evaluate(ANN_JS)
             print('    ann:', a)
-            check('Annotations section live', a['sec'] and len(a['tools']) == 6 and all(a['defs']), a)
+            # ROUND359: this pinned `len(tools) == 6` and a "sticker" tool was
+            # added, so a working section read as broken. The intent is not "six
+            # tools" — it is "the section lists the annotation tools, it lists
+            # EVERY one it claims, and each has an implementation". Assert that,
+            # so adding a tool is not a failure but shipping a dead entry is.
+            check('Annotations section live',
+                  a['sec'] and len(a['tools']) >= 6 and all(a['defs']) and
+                  set(['text', 'note', 'callout', 'flagmark', 'arrowmarkl', 'arrowmarkr']).issubset(set(a['tools'])),
+                  a)
             n0 = page.evaluate(STATE_JS)['n']
             page.evaluate(ARM_JS, 'flagmark')
             page.mouse.click(X(0.55), Y(0.40))

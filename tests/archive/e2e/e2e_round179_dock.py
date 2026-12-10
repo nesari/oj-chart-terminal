@@ -84,7 +84,13 @@ def main():
             page.wait_for_selector('#strat-dock:not(.hidden)', timeout=10000)
             check('dock opens', True)
             tabs = page.query_selector_all('#sd-tabs .sd-tab')
-            check('two tabs', len(tabs) == 2, len(tabs))
+            # ROUND359: the dock gained a third "Compare" tab (real feature); this
+            # pinned exactly two. Assert the two ORIGINAL tabs exist in order and
+            # every tab has a label — adding a tab is not a regression.
+            tab_labels = [(t.text_content() or '').strip() for t in tabs]
+            check('the two original tabs are intact and in order',
+                  tab_labels[:2] == ['Overview', 'List of trades'], tab_labels)
+            check('every tab has a label', all(tab_labels) and len(tab_labels) >= 2, tab_labels)
             check('overview default', page.query_selector('#sd-overview:not(.hidden)') is not None)
             summ = page.text_content('#tst-summary') or ''
             check('overview shows Key stats', 'Key stats' in summ and 'Total P&L' in summ, summ[:100])

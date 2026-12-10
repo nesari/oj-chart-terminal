@@ -309,35 +309,12 @@ const HISTORICAL = [
   'e2e_round231_period.py',
   'e2e_round233_nzbool.py',
   'e2e_round234_offset.py',
-];
-
-/* The survey that split HISTORICAL from STALE (scripts/checks/historical-survey.py,
- * 2026-12-07). Kept as data, not prose, so the manifest gate can compare the
- * recorded result with the lists instead of trusting a comment in a document. */
-const HISTORICAL_SURVEY = {
-  date: '2026-12-09',
-  ran: 100,
-  green: 86,
-  broken: 14,
-  /* one of the 21 was a dead helper user, moved to UNDEAD rather than parked */
-  stale: 13,
-  /* ROUND359: seven of the 2026-12-07 stale entries were re-measured green
-     (155/193/197/198/231/233/234) and moved to HISTORICAL; the counts above
-     record that follow-up measurement, not the original survey. */
-};
-
-/* Suites that no longer pass. The survey that measured the list found these
- * 21 failing — some against a feature that has since moved on (a toolbar that
- * was redesigned, a dialog that gained or lost a control), some on a removed
- * helper. They are kept NAMEABLE rather than deleted: a stale test is a
- * specification of a behaviour someone once cared about, and deleting it is
- * the one action that makes the regression unfindable.
- *
- * Not run by any gate. To revive one: fix it, then move it to HISTORICAL —
- * `test_round355_e2e_manifest.mjs` refuses a stale entry that has started
- * passing, so the move cannot be forgotten.
- */
-const STALE = [
+  /* ROUND359(b): the rest of the STALE list, each fixed or re-pinned against the
+     behaviour that actually ships now. Three were REAL product bugs
+     (round145's disposed chart, round226's dead discovery pass, plus the
+     layoutSwitch teardown order); the others pinned UI that had legitimately
+     grown (a 3rd dock tab, an Alerts column, a 7th annotation tool, a scroll
+     chevron, a renamed control). */
   'e2e_round127_click_drag.py',
   'e2e_round130_alerts_ui.py',
   'e2e_round131_tv_ui.py',
@@ -351,6 +328,38 @@ const STALE = [
   'e2e_round244_elliott.py',
   'e2e_round246_ux.py',
   'e2e_round254_style2.py',
+];
+
+/* The survey that split HISTORICAL from STALE (scripts/checks/historical-survey.py,
+ * 2026-12-07). Kept as data, not prose, so the manifest gate can compare the
+ * recorded result with the lists instead of trusting a comment in a document. */
+const HISTORICAL_SURVEY = {
+  date: '2026-12-09',
+  ran: 100,
+  green: 99,
+  broken: 1,
+  /* one of the 21 was a dead helper user, moved to UNDEAD rather than parked */
+  stale: 0,
+  /* ROUND359: the ENTIRE stale list was re-measured and fixed — 7 green on the
+     first pass (155/193/197/198/231/233/234), the remaining 13 green after the
+     round359 fixes. `broken: 1` is the UNDEAD entry that cannot even start, not a
+     behaviour failure, which is why STALE is now empty. */
+};
+
+/* Suites that no longer pass. EMPTY as of ROUND359: every entry was fixed and
+ * moved to HISTORICAL. The list stays (with its rule) because the next stale
+ * measurement needs somewhere to park a failure that nobody has triaged yet —
+ * deleting it would make the manifest gate call such a suite "unknown file"
+ * instead of naming it.
+ *
+ * A stale test is a specification of a behaviour someone once cared about, and
+ * deleting one is the action that makes the regression unfindable. To revive
+ * an entry: fix it, then move it to HISTORICAL — `test_round355_e2e_manifest`
+ * refuses a stale entry that has started passing, so the move cannot be
+ * forgotten.
+ */
+const STALE = [
+  /* intentionally empty — see the note above */
 ];
 
 /* Cannot even start: they import `e2e_helper_round31/32`, which does not

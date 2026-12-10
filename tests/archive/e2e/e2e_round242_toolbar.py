@@ -110,6 +110,16 @@ def main():
             page.click('#login-connect')
             page.wait_for_selector('#app:not(.hidden)', timeout=20000)
             page.wait_for_function("() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 100", timeout=25000)
+            # ROUND359: "wide" was pinned to 1560px, a width chosen before the
+            # command-palette button (ROUND305) joined the cluster. The toolbar
+            # legitimately paints ~39px of scroll at that width and shows BOTH
+            # chevrons, which is the designed behaviour (buttons never compress;
+            # overflow scrolls). The real invariant is "at a wide enough window,
+            # the cluster fits and the chevrons disappear", so measure at a width
+            # the current cluster does fit in rather than bending the product
+            # back to an old pixel count.
+            page.set_viewport_size({'width': 1720, 'height': 900})
+            page.wait_for_timeout(250)
             w = page.evaluate(WIDE_JS)
             print('    wide:', w)
             check('wide: cluster fits, chevrons hidden', w['over'] <= 1 and w['chevL'] and w['chevR'], w)

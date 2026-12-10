@@ -70,14 +70,22 @@ check('a tick that reaches a VISIBLE pane marks activity (touched flag)',
   /if \(touched && Manager\.markChartActivity\) Manager\.markChartActivity\(\);/.test(mgrCode));
 check('watchlist-only ticks do NOT force full-rate repaint (no unconditional mark)',
   !/function onTick\(symbol, price, time, volume, bid, ask\) \{\s*Manager\.markChartActivity\(\);/.test(mgrCode));
+/* ROUND359: both checks below used to pin `subscribeVisibleLogicalRangeChanged`
+   — a method that DOES NOT EXIST in lightweight-charts. The call threw, was
+   caught by the surrounding try, and the code silently fell through to a rAF
+   chain; the test happily asserted the typo, so it certified the broken path.
+   The real method is `subscribeVisibleLogicalRangeChange` (no trailing "d"),
+   and the assertion now pins the API that exists. */
 check('visible-range changes mark activity (programmatic moves repaint next frame)',
-  /subscribeVisibleLogicalRangeChanged\(\(\) => \{ if \(Manager\.markChartActivity\) Manager\.markChartActivity\(\); \}\);/.test(mgrCode));
+  /subscribeVisibleLogicalRangeChange\(\(\) => \{ if \(Manager\.markChartActivity\) Manager\.markChartActivity\(\); \}\);/.test(mgrCode));
+check('visible-range repaint uses the real LWC method (no "...Changed" typo)',
+  !/subscribeVisibleLogicalRangeChanged/.test(mgrCode));
 
 console.log('— ROUND126 · manager.js: syncSubRanges leak fixed —');
 check('the perpetual per-call rAF chain is GONE',
   !/raf\(\(\) => \{ apply\(\); raf\(apply\); \}\);/.test(mgrCode));
-check('bound ONCE per pane through LWC subscribeVisibleLogicalRangeChanged',
-  /if \(pane\._lrBound\) return;\s*pane\._lrBound = true;\s*try \{\s*pane\.chart\.timeScale\(\)\.subscribeVisibleLogicalRangeChanged/.test(mgrCode));
+check('bound ONCE per pane through LWC subscribeVisibleLogicalRangeChange',
+  /if \(pane\._lrBound\) return;\s*pane\._lrBound = true;[\s\S]{0,400}?subscribeVisibleLogicalRangeChange/.test(mgrCode));
 check('legacy rAF fallback is capped at ONE chain per pane (_lrRaf guard)',
   /if \(!pane\._lrRaf\) \{\s*pane\._lrRaf = true;/.test(mgrCode));
 check('fallback chain stops when the pane dies (destroyPanes clears _lrRaf)',

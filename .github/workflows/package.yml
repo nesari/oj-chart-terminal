@@ -132,10 +132,18 @@ jobs:
     # and then published nothing. `cancelled` is the infrastructure signature here
     # (the matrix sets fail-fast: false, so a cancelled sibling always means the
     # runner, not the build); a real build error is `failure` and is still red.
+    #
+    # ROUND359: v1.9.287 hit it AGAIN — macOS `cancelled` (never acquired) with
+    # Windows and Linux green — and the release was skipped even though this
+    # condition lists `cancelled`. Enumerating outcomes is the actual bug: every
+    # time GitHub invents another way for a job to not-succeed (cancelled, timed
+    # out, skipped, stale), the whitelist grows a hole and a green build publishes
+    # nothing. The condition now states the only thing it means — "on a tag,
+    # always run" — and the steps below publish whatever artifacts exist. A build
+    # that produced nothing fails in `Collect release files` / `check-release`,
+    # which is where a real problem belongs.
     if: |
-      always() && startsWith(github.ref, 'refs/tags/v') &&
-      (needs.package.result == 'success' || needs.package.result == 'failure'
-       || needs.package.result == 'cancelled')
+      always() && startsWith(github.ref, 'refs/tags/v')
     steps:
       # ROUND293: this job needs the repository for TWO reasons — the release
       # notes, and the verify step below which runs a script from the tree. It
@@ -162,6 +170,15 @@ jobs:
             [ -e "$f" ] && cp "$f" ../out/ || true
           done
           cd ../out && ls -lh
+          # ROUND359: the release job now always runs on a tag (the old whitelist
+          # of needs.* outcomes silently skipped it — twice). "Always runs" means
+          # it must also refuse to publish an EMPTY release: if every platform
+          # failed, there is nothing to ship and this is the right place to say so
+          # loudly, instead of creating a release page with no downloads.
+          if ! ls *.exe *.dmg *.AppImage >/dev/null 2>&1; then
+            echo "::error::no installer assets were produced by any platform — refusing to publish an empty release"
+            exit 1
+          fi
 
       - name: Create release
         uses: softprops/action-gh-release@v2

@@ -143,7 +143,26 @@ class PineRenderAdapter {
   detach() {
     const pane = this.pane;
     if (pane._pineAdapters) pane._pineAdapters.delete(this); // ROUND141: leave the shared set
+    /* ROUND359 (user report: "Object is disposed" on a layout switch): the sub
+       chart may ALREADY be gone. `destroyPanes` released the sub-charts first,
+       then `PineUI.dropPane` -> detach() called `chart.removeSeries()` on the
+       removed chart. `removeSeries` on a disposed chart throws from inside LWC
+       (that error is what the stress suite catches). Which of the two teardown
+       paths ran first is an implementation detail, so detach must tolerate a
+       dead chart instead of depending on the order. */
     const chart = this.sub ? this.sub.chart : pane.chart;
+    let alive = !!(chart && chart.timeScale);
+    if (alive) {
+      try { chart.timeScale().getVisibleLogicalRange(); } catch (e) { alive = false; }
+    }
+    if (!alive) {
+      this.series = [];
+      this.priceLines = [];
+      this._removeCanvases();
+      this._removeTables();
+      this.sub = null;
+      return;
+    }
     for (const { s } of this.series) { try { chart.removeSeries(s); } catch (e) {} }
     this.series = [];
     const plOwner = this.priceLineOwner || pane.series;

@@ -134,8 +134,12 @@ def main():
             ga0 = g.get('gann0', [])
             check('gann calm without angles',
                   len(ga0) > 0 and all(0 <= s[0][0] <= 400 and 0 <= s[1][0] <= 400 for s in ga0), len(ga0))
+            # ROUND359: the volume profile's row-count control was renamed to
+            # "Row size" in ROUND285 (TV parity), so this pinned the OLD label
+            # and failed forever. The schema is the intent; the assertion was
+            # stale.
             for tid, row, npt in (('positionl', 'Stop color', 2), ('pitchfork', 'Median', 3),
-                                  ('volprofile', 'Rows', 2), ('gannbox', 'Angles', 2)):
+                                  ('volprofile', 'Row size', 2), ('gannbox', 'Angles', 2)):
                 d = page.evaluate(DLG_JS, [tid, row, npt])
                 check('dialog %s has %s' % (tid, row), d.get('has') is True, d)
             check('zero page errors', len(errors) == 0, errors[:3])

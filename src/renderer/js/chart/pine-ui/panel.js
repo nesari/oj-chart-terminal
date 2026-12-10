@@ -238,8 +238,17 @@ async function rebuild(pane, inst, opts) {
     if (!isMissingErr || !miss.length) break;
     /* discovery: NA-provisional full pass learns every dynamic pair at once
        (single-pair throw-abort would need a round per pair). */
+    /* ROUND359 (user report: dynamic request.security never got its data, so
+       the script stayed in the loud-error state forever): `runFull` RETURNS
+       EARLY when a pass is already running (`if (st.running) { st.pendingRerun
+       = true; return; }`). The discovery pass then recorded nothing, and
+       `clearMisses()` had already wiped the miss list — so `collectMisses` came
+       back empty and the fetch loop never ran at all. Wait for the in-flight
+       pass FIRST, then clear and discover, so the pass we await is the pass that
+       records the misses. */
     st.rt.env.collectMissing = true;
     clearMisses();
+    await waitForIdle(st);
     await runFull(pane, inst);
     st.rt.env.collectMissing = false;
     const miss2 = collectMisses();
@@ -267,8 +276,18 @@ async function rebuild(pane, inst, opts) {
   }
 }
 
-async function runFull(pane, inst) {
-  const st = state(pane, inst.id);
+async function waitForIdle(st) {
+  /* ROUND359: a full pass may still be in flight; runFull() returns early for
+     that case, so a caller that needs a pass to ACTUALLY run (the discovery
+     pass) has to wait for the running one to finish first. Bounded: a stuck
+     pass must not hang the caller. */
+  const t0 = Date.now();
+  while (st && st.running && Date.now() - t0 < 30000) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function runFull(pane, inst) {  const st = state(pane, inst.id);
   if (!st || !st.rt) return;
   if (!pane.bars.length) return;
   /* ROUND77 (BUG-76-B): the per-tick hook used to re-enter the runtime while

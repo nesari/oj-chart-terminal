@@ -47,9 +47,30 @@ GEO_JS = """() => {
   if (!T) return { noTools: true };
   const mkCtx = () => {
     const segs = []; let cur = null;
-    return { segs,
-      beginPath(){}, stroke(){}, save(){}, restore(){}, closePath(){}, fill(){},
-      setLineDash(){}, moveTo(x, y){ cur = [x, y]; }, lineTo(x, y){ segs.push([cur, [x, y]]); cur = [x, y]; } };
+    /* ROUND359: the stub listed canvas methods by hand, so every new drawing
+       feature broke the harness with "ctx.X is not a function" — three rounds of
+       whack-a-mole for what a REAL canvas always supports. Recording the two
+       calls the assertions read, and no-oping every other method, is both
+       closer to a canvas and immune to new drawing code. */
+    const real = {
+      segs,
+      moveTo(x, y) { cur = [x, y]; },
+      lineTo(x, y) { segs.push([cur, [x, y]]); cur = [x, y]; },
+      measureText(t) { return { width: String(t == null ? '' : t).length * 6 }; },
+      createLinearGradient() { return { addColorStop() {} }; },
+      createPattern() { return {}; },
+      getImageData() { return { data: [] }; },
+    };
+    return new Proxy(real, {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (k === 'segs') return segs;
+        /* a canvas 2d context has ~40 drawing methods; anything unknown is a
+           no-op that leaves the recorded segments alone */
+        return () => {};
+      },
+      set(t, k, v) { t[k] = v; return true; },
+    });
   };
   const V = (ctx) => ({ ctx, xOf: (t) => t, yOf: (p) => p, w: 800, h: 600, pw: 800, ph: 600 });
   const O = { color: '#fff', width: 2 };

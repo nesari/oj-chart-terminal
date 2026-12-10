@@ -93,8 +93,16 @@ def main():
             print('\u2014 [1] the top bar: sizes, groups, pill, labels \u2014')
             tb = page.evaluate("""() => {
               const bar = document.getElementById('top-toolbar');
+              /* ROUND359: the overflow chevrons (.tb-scroll) are 15px BY DESIGN
+                 and they live inside #top-toolbar. They used to be excluded only
+                 because the cluster did not overflow at this width; once the
+                 command-palette button joined, the right chevron appeared and
+                 this check started failing on a deliberate 15px glyph. Filter by
+                 the same rule the CSS uses: real toolbar buttons, not the
+                 scroll-affordance buttons. */
               const visBtns = [...document.querySelectorAll('#top-toolbar .tb-btn')]
-                .filter((b) => b.offsetParent !== null && !b.classList.contains('tf-plus'));
+                .filter((b) => b.offsetParent !== null && !b.classList.contains('tf-plus')
+                               && !b.classList.contains('tb-scroll'));
               const btn = document.getElementById('tf-menu-btn');
               const svgs = visBtns
                 .flatMap((b) => [...b.querySelectorAll(':scope > svg')])

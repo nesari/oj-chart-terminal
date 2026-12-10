@@ -67,12 +67,13 @@ console.log('[1] the manifest lists exist and are well-formed');
   ok(LISTS.CURATED.length >= 20, 'CURATED is populated (' + LISTS.CURATED.length + ')');
   ok(LISTS.PANEL_SUITES.length >= 40, 'PANEL_SUITES is populated (' + LISTS.PANEL_SUITES.length + ')');
   ok(LISTS.HISTORICAL.length >= 70, 'HISTORICAL is populated (' + LISTS.HISTORICAL.length + ')');
-  /* STALE is the only list that is EXPECTED to shrink: entries leave it for
-     HISTORICAL as they get fixed (ROUND359 moved seven). The floor is an
-     anti-empty guard, so it follows the real list down instead of pretending the
-     list is still 15 long — the count equality against the survey is the check
-     that actually matters. */
-  ok(LISTS.STALE.length >= 10, 'STALE is populated (' + LISTS.STALE.length + ')');
+  /* ROUND359: STALE is now EMPTY — every entry was fixed and moved to HISTORICAL.
+     The old floor ("at least 15") only ever asserted "somebody parked failures
+     here", which is not a property of a healthy tree; an empty list is the goal,
+     not a regression. What must still hold is that it exists and compiles, and
+     that the survey's stale count agrees with it (checked below). */
+  ok(Array.isArray(LISTS.STALE), 'STALE exists and is a list',
+    LISTS.STALE.length ? LISTS.STALE.length : 'empty (all fixed)');
   ok(LISTS.UNDEAD.length >= 20, 'UNDEAD is populated (' + LISTS.UNDEAD.length + ')');
   ok(LISTS.HELPERS.length === 3, 'HELPERS names the three shared modules', LISTS.HELPERS);
   for (const [name, arr] of Object.entries(LISTS)) {
@@ -287,22 +288,36 @@ console.log('[8b] the counts the docs state are the counts the manifest has');
   }
 }
 
-console.log('[8c] an unassigned macOS runner does not block the release');
+console.log('[8c] the release job cannot silently skip on a tag');
 {
   /* ROUND355: v1.9.282 built the Windows and Linux installers, then published
      NOTHING because the macOS job reported `cancelled` (runner never assigned)
-     and the release condition only accepted success/failure. A release that
-     silently does not happen is worse than a red build: nobody looks. */
+     and the release condition only accepted success/failure. That fix added
+     `cancelled` to the whitelist — and ROUND359 hit it AGAIN with the exact same
+     signature, so the whitelist was never the fix. Enumerating needs.* outcomes
+     is a losing game: GitHub keeps adding ways for a job to not-succeed, and
+     each new one re-opens the hole. The condition must state only what it means
+     (on a tag, always run); "always runs" is then paired with a hard failure in
+     the collection step when NO platform produced anything, so an empty release
+     is impossible instead of silent. */
   const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'package.yml'), 'utf8')
     .replace(/\r\n/g, '\n');
   const cond = /if: \|\n([\s\S]*?)\n    steps:/.exec(wf);
   ok(!!cond, 'the release job has an explicit condition');
   const c = cond ? cond[1] : '';
-  ok(/'success'/.test(c), 'it releases on success');
-  ok(/'failure'/.test(c), 'and on a genuine build failure (the other platforms still shipped)');
-  ok(/'cancelled'/.test(c),
-    'and on a cancelled platform (a runner that was never assigned)');
-  ok(/always\(\)/.test(c), 'and it is not skipped by upstream failure');
+  ok(/always\(\)/.test(c), 'it is not skipped by upstream failure');
+  ok(/startsWith\(github\.ref, 'refs\/tags\/v'\)/.test(c), 'and it only runs on a version tag');
+  /* The actual regression: ANY enumeration of needs.package.result outcomes.
+     A `success ||` list is exactly the shape that skipped v1.9.282 and v1.9.287. */
+  ok(!/needs\.package\.result\s*==/.test(c),
+    'it does NOT whitelist needs.package.result outcomes (that is what skipped two releases)',
+    c.trim());
+  /* "Always runs" is only safe with a guard against publishing nothing. */
+  const collect = /name: Collect release files\n([\s\S]*?)\n      - name:/.exec(wf);
+  ok(!!collect, 'the release has a collect step');
+  ok(!!collect && /no installer assets were produced/.test(collect[1]),
+    'and it fails loudly when no platform produced an installer');
+  ok(!!collect && /exit 1/.test(collect[1]), 'with a non-zero exit, not a warning');
 }
 
 console.log('[8d] the macOS runner is not a blocker for the Windows/Linux gate');

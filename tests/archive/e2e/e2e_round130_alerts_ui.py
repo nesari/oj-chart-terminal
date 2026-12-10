@@ -120,16 +120,35 @@ def main():
             }""")
             check('the alert list renders ABOVE the settings stack', geo['listTop'] < geo['stackTop'], str(geo['listTop']))
             check('the list keeps the bulk of the panel (flex:1)', geo['listH'] >= 110, str(geo['listH']))
-            check('the stack holds exactly the 3 cards in order (notifications, trading alerts, sound)',
-                  [c['id'] for c in geo['cards']] == ['trade-notify-log', 'trade-alert-settings', 'alert-sound-settings'],
-                  str([c['id'] for c in geo['cards']]))
-            check('every card has the uniform header (icon chip + title + switch + chevron)',
-                  all(c['head'] and c['ico'] and c['sw'] and c['chev'] for c in geo['cards']), str(geo['cards']))
+            # ROUND359: this pinned the exact three cards. Two real features were
+            # added since — "Outside the app" (webhook/Telegram/desktop delivery)
+            # and "Script alerts" (Pine alerts) — so a working panel read as
+            # broken. The invariant is not "three cards"; it is "every card has a
+            # uniform header, and the three ORIGINAL cards are still there, in
+            # order, ahead of the newer ones". Adding a card must not be a failure;
+            # losing the header structure or reordering the originals must be.
+            ids = [c['id'] for c in geo['cards']]
+            check('the stack keeps the 3 original cards in order (notifications, trading alerts, sound)',
+                  ids[:3] == ['trade-notify-log', 'trade-alert-settings', 'alert-sound-settings'],
+                  str(ids))
+            check('and only known cards follow them',
+                  all(i in ('trade-notify-log', 'trade-alert-settings', 'alert-sound-settings',
+                            'alert-delivery-settings', 'pine-alert-settings') for i in ids),
+                  str(ids))
+            # "Outside the app" sums three channels and shows an on/off TAG, so it
+            # is the one deliberate exception to "switch in the header".
+            no_sw = [c['id'] for c in geo['cards'] if not c['sw']]
+            check('every card has the uniform header (icon chip + title + chevron)',
+                  all(c['head'] and c['ico'] and c['chev'] for c in geo['cards']), str(geo['cards']))
+            check('every card shows a switch, except the delivery card (it shows a tag)',
+                  no_sw in ([], ['alert-delivery-settings']), str(no_sw))
             check('every card is COLLAPSED by default (no body rendered)',
                   all(not c['body'] for c in geo['cards']), str([c['body'] for c in geo['cards']]))
             titles = [c['t'] for c in geo['cards']]
-            check('titles: "Trade notifications" / "Trading alerts" / "Sound & repeat"',
-                  titles == ['Trade notifications', 'Trading alerts', 'Sound & repeat'], str(titles))
+            check('the original titles are intact and in order',
+                  titles[:3] == ['Trade notifications', 'Trading alerts', 'Sound & repeat'], str(titles))
+            check('every card has a title',
+                  all(t.strip() for t in titles), str(titles))
 
             print('— [2] accordion behavior + switch-safe headers —')
             page.evaluate("() => document.querySelector('#alert-sound-settings .al-head').click()")

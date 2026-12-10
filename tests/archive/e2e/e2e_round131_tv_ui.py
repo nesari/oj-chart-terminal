@@ -175,9 +175,15 @@ def main():
                 radios: m.querySelectorAll('.wl-m-radio').length,
               };
             }""")
+            # ROUND359: this pinned the exact column list, and the watchlist has
+            # since gained a real "Alerts" column — a working menu read as broken.
+            # The invariant is the ORIGINAL columns present in order; a new column
+            # is a feature, not a regression. Losing one, or reordering, still fails.
+            base_cols = ['Last', 'Change', 'Change %', 'Volume', 'Extended Hours', 'Logo', 'Symbol', 'Name']
+            cols = [c for c in (menu['cols'] if menu else []) if c]
             check('the \u2026 menu = Table view switch + columns + logo + 2 radios',
-                  menu and menu['tv'] and menu['radios'] == 2 and
-                  [c for c in menu['cols'] if c] == ['Last', 'Change', 'Change %', 'Volume', 'Extended Hours', 'Logo', 'Symbol', 'Name'],
+                  bool(menu) and menu['tv'] and menu['radios'] == 2 and
+                  [c for c in cols if c in base_cols] == base_cols,
                   str(menu))
             page.evaluate("""() => [...document.querySelectorAll('.popup .wl-m-item')]
               .find((b) => b.textContent.trim() === 'Volume').click()""")

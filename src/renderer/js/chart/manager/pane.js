@@ -268,7 +268,10 @@ import { loadBars, loadOlder } from './history.js';
        render loop paint on the very next frame instead of waiting up to one
        idle heartbeat. The handler is a no-op while the loop is not started. */
     try {
-      chart.timeScale().subscribeVisibleLogicalRangeChanged(() => { if (Manager.markChartActivity) Manager.markChartActivity(); });
+      /* ROUND359: `...Changed` does not exist on LWC's time scale (the method is
+         `subscribeVisibleLogicalRangeChange`), so this threw and was swallowed —
+         the overlay repaint on a programmatic range change never happened. */
+      chart.timeScale().subscribeVisibleLogicalRangeChange(() => { if (Manager.markChartActivity) Manager.markChartActivity(); });
     } catch (e) {}
     maxBtn.innerHTML = icon('maximize');
     maxBtn.title = 'Maximize chart';
@@ -609,10 +612,17 @@ import { loadBars, loadOlder } from './history.js';
        pane (the chart instance dies with the pane, so the subscription dies
        with it). A guarded rAF fallback stays for engines without the event,
        capped at ONE chain per pane (pane._lrRaf, cleared in destroyPanes). */
+    /* ROUND359: the call was `subscribeVisibleLogicalRangeChanged` — the method
+       is `subscribeVisibleLogicalRangeChange` (no trailing "d"). It always threw,
+       so the guarded rAF FALLBACK below ran instead: one endless 60fps chain per
+       pane that kept calling get/setVisibleLogicalRange. After a layout switch
+       destroys the panes, the chain survives for a frame and reads a disposed
+       chart, which is the "Object is disposed" error the stress suite catches.
+       Binding the real event removes the chain entirely. */
     if (pane._lrBound) return;
     pane._lrBound = true;
     try {
-      pane.chart.timeScale().subscribeVisibleLogicalRangeChanged(() => {
+      pane.chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
         if (Manager.markChartActivity) try { Manager.markChartActivity(); } catch (e) {}
         apply();
       });
@@ -621,7 +631,17 @@ import { loadBars, loadOlder } from './history.js';
     if (!pane._lrRaf) {
       pane._lrRaf = true;
       const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : ((f) => setTimeout(f, 16));
-      const step = () => { if (!pane._lrRaf) return; apply(); raf(step); };
+      /* ROUND359: this fallback chain is PERPETUAL by design (a poll for engines
+         without the range event) and it terminates ONLY via `pane._lrRaf`, which
+         destroyPanes sets. Between the destroy and the next frame the loop still
+         runs once and reads the removed chart — that is the "Object is disposed"
+         the stress suite catches. Bail out as soon as the pane is no longer one
+         of ours, which is observable without touching the chart. */
+      const step = () => {
+        if (!pane._lrRaf || !App.panes.includes(pane)) { pane._lrRaf = false; return; }
+        apply();
+        raf(step);
+      };
       raf(step);
     }
   }
@@ -735,8 +755,7 @@ import { loadBars, loadOlder } from './history.js';
     if (!pane) return;
     if (pane._subs) for (const sub of pane._subs.values()) { try { sub.chart.remove(); } catch (e) {} }
     if (pane._splits) for (const sp of pane._splits) { try { sp.remove(); } catch (e) {} }
-    pane._subs = null; pane._subRects = []; pane._subTotalH = 0; pane._mainPlotH = 0; pane._splits = [];
-  };
+    pane._subs = null; pane._subRects = []; pane._subTotalH = 0; pane._mainPlotH = 0; pane._splits = [];  };
 
   /* keep sub-chart skin in sync with the Settings dialog (theme/colors) */
   Manager.applySubPaneSettings = function (pane) {

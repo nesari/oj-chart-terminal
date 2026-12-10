@@ -239,10 +239,17 @@ const log = (lvl, msg, ctx) => logs.push({ lvl, msg, ctx });
     'the release only runs on a version tag');
   ok(/generate_release_notes:\s*true/.test(wf), 'release notes are generated automatically');
   ok(/needs:\s*package/.test(wf), 'the release waits for the platform matrix');
-  /* and it must not require EVERY platform to succeed: a queue-limited macOS runner
-     is infrastructure, and 1.9.261 shipped no release because of it. */
-  ok(/needs\.package\.result == 'success' \|\| needs\.package\.result == 'failure'/.test(wf),
-    'an unavailable platform runner does not block the release');
+  /* ROUND359: this used to require the whitelist
+       `needs.package.result == 'success' || 'failure'`
+     which is exactly the shape that skipped TWO releases (1.9.282 and 1.9.287):
+     the macOS runner was never acquired, reported `cancelled`, the whitelist did
+     not match it, and the release job was skipped with Windows and Linux green.
+     Enumerating outcomes cannot fix that class — GitHub keeps adding new
+     not-succeeded states. The contract is now "on a tag, always run", with a
+     hard failure in the collect step if NO platform produced an installer. */
+  ok(/always\(\)/.test(wf), 'the release runs regardless of the matrix outcome');
+  ok(!/needs\.package\.result\s*==/.test(wf),
+    'an unavailable platform runner does not block the release (no outcome whitelist)');
 
   /* package.json must point electron-builder at the same repo the updater
      reads, or the generated app-update.yml would 404. */

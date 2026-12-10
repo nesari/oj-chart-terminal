@@ -690,11 +690,22 @@ import { createPane } from './pane.js';
          and release the engine's window-level listeners (dead panes used to
          pin both forever) */
       try { if (p._lrRaf != null) p._lrRaf = false; } catch (e) {}
+      /* ROUND359 (user report: "Object is disposed" under churn): every pane
+         acquires a ref-counted feed subscription in applySymbol/create, and only
+         applySymbol ever released it. A layout switch destroys the panes WITHOUT
+         changing a symbol, so the refcount stayed held: the feed kept ticking a
+         chart that had been .remove()d, and LWC threw `Object is disposed` from
+         its own internals. Release here, next to every other per-pane resource. */
+      try { if (p.symbol) releaseSub(p.symbol); } catch (e) {}
       try { if (p.engine && p.engine.destroy) p.engine.destroy(); } catch (e) {}
+      /* ROUND359: Pine teardown must run BEFORE the sub-charts are removed. It
+         detaches series from `sub.chart`, and doing that after `remove()` threw
+         "Object is disposed" from inside LWC on every layout switch that carried
+         a Pine sub-pane. (detach also tolerates a dead chart now — belt and
+         braces, because either order must be safe.) */
+      try { if (PineUI) PineUI.dropPane(p); } catch (e) {}
       /* round 32: release indicator sub-charts BEFORE the main chart */
       try { Manager.destroyPaneSubs(p); } catch (e) {}
-      /* ROUND 74: release Pine canvases/series before the chart dies */
-      try { if (PineUI) PineUI.dropPane(p); } catch (e) {}
       try { p.chart.remove(); } catch (e) {}
       /* round 31: release the per-pane indicator render state (series map) —
          dead pane objects used to leak in the indicators-ui registry */
