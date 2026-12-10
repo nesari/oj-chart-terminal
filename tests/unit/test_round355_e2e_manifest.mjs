@@ -352,25 +352,33 @@ console.log('[8e] HISTORICAL is actually RUN by a gate, not just named');
 {
   /* ROUND359: HISTORICAL meant "measured green, run by nothing" — 99 suites
      nobody executed. The STALE list showed the cost of that arrangement: three
-     real product bugs sat behind it for a month. An entry that no gate runs is
-     a comment, not a test, so the list must be wired to a CI job. */
+     real product bugs sat behind it for a month. An entry that no gate runs is a
+     comment, not a test, so the list must be wired to a real workflow.
+     It lives in its OWN scheduled workflow rather than in ci.yml: the first
+     attempt ran four parallel Chromium shards beside Windows/Linux/panels and the
+     runner starved (round127 failed one run, round312 the next, each green 3/3
+     alone). A gate that flakes becomes noise, so it runs nightly with the CPU to
+     itself. */
+  const files = fs.readdirSync(path.join(ROOT, '.github', 'workflows'));
+  ok(files.includes('historical-e2e.yml'), 'the historical list has its own workflow');
+  const hist = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'historical-e2e.yml'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  ok(/check:e2e:historical/.test(hist), 'and that workflow runs check:e2e:historical');
+  ok(/--shard \$\{\{ matrix\.shard \}\}\//.test(hist),
+    'it shards the list through the deterministic N/M partition');
+  ok(/matrix:\s*\n\s*shard:\s*\[[0-9, ]+\]/.test(hist),
+    'the shard count is a matrix, so the shards run in parallel');
+  ok(/fail-fast: false/.test(hist), 'one slow shard does not cancel its sibling');
+  ok(/^  schedule:$/m.test(hist) && /cron:/.test(hist),
+    'it runs on a schedule (a gate nobody schedules is the bug being fixed)');
+  ok(/workflow_dispatch:/.test(hist), 'and can be run by hand');
+
+  /* And ci.yml must NOT also run it — that is what starved the runner. */
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
     .replace(/\r\n/g, '\n');
-  const job = /^  historical:\n([\s\S]*?)(?=^  [a-z-]+:$)/m.exec(ci);
-  ok(!!job, 'ci.yml has a historical job');
-  ok(!!job && /check:e2e:historical/.test(job[1]), 'and it runs check:e2e:historical');
-  /* Sharded, not serialised: ~1208s measured total would eat a whole job budget
-     and put the whole list behind one slow suite. */
-  ok(!!job && /--shard \$\{\{ matrix\.shard \}\}\//.test(job[1]),
-    'it shards the list through the deterministic N/M partition');
-  ok(!!job && /matrix:\s*\n\s*shard:\s*\[[0-9, ]+\]/.test(job[1]),
-    'the shard count is a matrix, so the shards run in parallel');
-  ok(!!job && /fail-fast: false/.test(job[1]),
-    'one slow shard does not cancel its siblings');
-  /* And the Linux job must not also run it — the point was to spread the load. */
-  const linux = /^  linux:\n([\s\S]*?)$/m.exec(ci);
-  ok(!!linux && !/check:e2e:historical/.test(linux[1]),
-    'the full-verify job does not run the historical list inline');
+  ok(!/check:e2e:historical/.test(ci),
+    'the merge gate does not run the archived list inline (that caused load flakes)');
+  ok(/check:e2e:panels/.test(ci), 'but the panel gate still runs there');
 }
 
 console.log('[9] every STALE suite can still be identified and revived deliberately');

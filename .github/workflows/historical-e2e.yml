@@ -1,0 +1,74 @@
+name: Historical E2E
+
+# ROUND359 — the 99 archived suites that `HISTORICAL` names must be EXECUTED, not
+# merely listed. `STALE` was the cautionary tale: 20 suites parked in a list that
+# nothing ran, hiding three real product bugs for a month (a disposed chart on
+# every layout switch, a dynamic request.security that never fetched, and a
+# non-existent lightweight-charts method name).
+#
+# WHY ITS OWN WORKFLOW, ON A SCHEDULE
+#   The first attempt ran four parallel shards inside `ci.yml`. On a 2-vCPU runner
+#   that already runs Windows, Linux and the panel gate, the extra Chromium
+#   processes starved each other: `round127` failed on one run, `round312` on the
+#   next, and each passes 3/3 alone. That is load flake, and a gate that flakes is
+#   treated as background noise within a week — the exact failure mode this
+#   project has spent rounds eliminating.
+#
+#   So these run at night, when nothing else competes: two shards, each ~10
+#   minutes (the whole list measures 1208s). It is still a real gate — it runs on
+#   a schedule and on demand, and a red night is a bug to fix in the morning. It
+#   just does not hold a merge hostage over CPU contention.
+#
+# `--shard N/M` is the deterministic hash partition from ROUND305: a suite never
+# moves shard because an unrelated one was added, and the union of all shards is
+# exactly the list.
+
+on:
+  schedule:
+    # 02:20 UTC nightly — quiet, and before the working day in every timezone the
+    # project has been worked in.
+    - cron: '20 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historical:
+    name: Historical E2E (shard ${{ matrix.shard }}/2)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python dependencies
+        run: python -m pip install --disable-pip-version-check -r provider/requirements.txt
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Playwright
+        run: |
+          python -m pip install --disable-pip-version-check playwright
+          python -m playwright install chromium
+
+      - name: E2E port audit (shard safety)
+        run: npm run check:e2e:ports
+
+      - name: Browser E2E gate (archived historical suites)
+        run: npm run check:e2e:historical -- --shard ${{ matrix.shard }}/2
