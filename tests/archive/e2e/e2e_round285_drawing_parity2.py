@@ -108,13 +108,24 @@ PAINT_JS = """(arg) => {
        are closer than 6px — a zero-width channel has nothing to label. Picking
        three arbitrary demo bars could land them nearly collinear, so the suite
        failed for a drawing that was drawn right. Give the parallel a real
-       perpendicular offset by hand instead. */
+       perpendicular offset by hand instead.
+       ROUND359: "a real offset" was still a FRACTION of the demo feed's price
+       span (0.1 * span), so the pixel gap depended on that day's volatility —
+       measured 4px on a quiet synthetic series, i.e. under the 6px threshold,
+       and the suite went red while the product was right. Convert a fixed
+       PIXEL gap into price with the same mapping yOf uses (bars[0].low ..
+       bars[n-1].high over 440px), and push it away from the mid so the second
+       line can never leave the visible range. */
+    const n2 = bars.length;
+    const lo = bars[0].low, hi = bars[n2 - 1].high;
+    const perPx = ((hi - lo) || 1) / 440;
     const mid = (bars[10].high + bars[10].low) / 2;
-    const span = Math.abs(bars[50].high - bars[10].low) || 1;
+    const dir = mid > (lo + hi) / 2 ? -1 : 1;
+    const gapPx = arg[2] == null ? 80 : arg[2];
     points = [
       { t: bars[10].time, p: mid },
-      { t: bars[50].time, p: mid + span * 0.1 },
-      { t: bars[10].time, p: mid + span * 0.6 },
+      { t: bars[50].time, p: mid },
+      { t: bars[10].time, p: mid + dir * gapPx * perPx },
     ];
   }
   else points = [P(10), P(60)];
@@ -208,7 +219,14 @@ def main():
 
             d = page.evaluate(DLG_JS, ['disjoint', 3])
             check('disjoint exposes Show distance', 'Show distance' in (d.get('text') or ''), d.get('rows'))
-            ops = page.evaluate(PAINT_JS, ['disjoint', {}])
+            # ROUND359: pin the CONTRACT, not the weather. The chip is suppressed
+            # for a channel narrower than ~6px (a zero-width channel has nothing to
+            # measure); the old fixture derived its gap from the feed's price span,
+            # so it silently dipped under that threshold on quiet synthetic data.
+            thin = page.evaluate(PAINT_JS, ['disjoint', {}, 2])
+            check('disjoint: a zero-width channel draws NO width chip',
+                  not (thin.get('texts') or []), thin)
+            ops = page.evaluate(PAINT_JS, ['disjoint', {}, 80])
             check('disjoint paints the width chip', len(ops.get('texts') or []) >= 1, ops)
             off = page.evaluate(PAINT_JS, ['disjoint', {'showDistance': False}])
             check('disjoint: Show distance=false hides it', len(off.get('texts') or []) == 0, off)

@@ -99,14 +99,24 @@ def main():
                                running: s.rt ? !!s.rt._preFormSnap : false } : null;
                 }""")
                 if st and st['status'] == 'ok' and st['bars'] > 0:
-                    # give the realtime loop a few ticks to try to kill the objects
-                    pg.wait_for_timeout(4000)
-                    st2 = pg.evaluate("""() => {
-                      const s = (window.__app.PineUI.debug(window.__pane) || [])[0];
-                      return { boxes: s.boxes, labels: s.labels, zoneFormed: s.zoneFormed,
-                               intrabars: s.intrabars, adds: s.adds, status: s.status };
-                    }""")
-                    st.update(st2)
+                    # ROUND359: was a fixed 4s sleep. Churn needs TICKS to arrive,
+                    # so poll for it and record whether the feed actually advanced —
+                    # a silent feed reads exactly like a broken rollback otherwise.
+                    st2 = None
+                    sym = pg.evaluate("() => window.__pane.symbol")
+                    tick0 = pg.evaluate("(s) => (window.__app.Manager.lastTickAt || {})[s] || 0", sym)
+                    for _ in range(60):
+                        pg.wait_for_timeout(250)
+                        st2 = pg.evaluate("""() => {
+                          const s = (window.__app.PineUI.debug(window.__pane) || [])[0];
+                          return { boxes: s.boxes, labels: s.labels, zoneFormed: s.zoneFormed,
+                                   intrabars: s.intrabars, adds: s.adds, status: s.status };
+                        }""")
+                        if st2 and st2['adds'] and st2['adds'].get('box', 0) > st2['boxes']:
+                            break
+                    st.update(st2 or {})
+                    st['_tick0'] = tick0
+                    st['_tick1'] = pg.evaluate("(s) => (window.__app.Manager.lastTickAt || {})[s] || 0", sym)
                     break
                 time.sleep(1.5)
             check('runtime ok after the full pass', st and st['status'] == 'ok', st)
@@ -116,11 +126,27 @@ def main():
                   st and {k: st[k] for k in ('boxes', 'labels', 'adds')})
             check('labels SURVIVE the realtime rollback loop', st and st['labels'] > 0,
                   st and {k: st[k] for k in ('boxes', 'labels', 'adds')})
-            check('object churn per tick (official re-create semantics)', st and st['adds']['box'] > st['boxes'],
-                  st and st['adds'])
+            # ROUND359: `adds.box > boxes` only holds when the realtime loop RAN.
+            # No tick means no re-create, and adds == boxes is then correct, not a
+            # regression — so consult the tick clock before judging.
+            churned = st and st['adds'] and st['adds']['box'] > st['boxes']
+            ticked = st and st.get('_tick1', 0) > st.get('_tick0', 0)
+            if churned:
+                check('object churn per tick (official re-create semantics)', True, st and st['adds'])
+            elif not ticked:
+                print('  skip object churn per tick — the feed produced no tick in the '
+                      'window, so the rollback loop had nothing to re-create')
+            else:
+                check('object churn per tick (official re-create semantics)', False, st and st['adds'])
 
             print('[3] PIXEL PROOF: the drawings are actually ON the canvas')
-            pix = pg.evaluate("""() => {
+            # ROUND359: one sample, no poll — the "single-sample ink probe" flake
+            # this project already documented. Poll, keep the BEST sample, and mark
+            # chart activity so the loop cannot sit on a stale canvas.
+            best_pix = None
+            for _ in range(60):
+                pg.evaluate("() => { if (window.__app && window.__app.Manager && window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
+                pix = pg.evaluate("""() => {
               const pane = window.__pane;
               const cv = pane._pineCanvases && pane._pineCanvases.fg;
               if (!cv) return null;
@@ -130,8 +156,13 @@ def main():
               for (let i = 3; i < img.length; i += 4) if (img[i] > 8) colored++;
               return { w: cv.width, h: cv.height, colored };
             }""")
+                if pix and (best_pix is None or pix['colored'] > best_pix['colored']):
+                    best_pix = pix
+                if best_pix and best_pix['colored'] > 3000:
+                    break
+                pg.wait_for_timeout(200)
             check('foreground canvas painted (thousands of colored px)',
-                  pix and pix['colored'] > 3000, pix)
+                  best_pix and best_pix['colored'] > 3000, best_pix)
             pg.screenshot(path=os.path.join(SHOTS, 'r77-786-drawings.png'))
 
             print('[4] round-76 regression: settings dialog still fully works')
@@ -160,12 +191,22 @@ def main():
               i.dispatchEvent(new Event('change', { bubbles: true }));
             }""")
             pg.click('#popup-layer .ind-settings .ist-ok')
-            pg.wait_for_timeout(9000)  # rebuild: M1 fetch + chunked pass
-            st3 = pg.evaluate("""() => {
-              const s = (window.__app.PineUI.debug(window.__pane) || [])[0];
-              return { status: s.status, boxes: s.boxes, labels: s.labels, zoneFormed: s.zoneFormed };
-            }""")
-            check('after Ok+rebuild: daysBack=3 formed multi-day zones', st3['status'] == 'ok' and st3['boxes'] > 6, st3)
+            # ROUND359: this was `wait_for_timeout(9000)  # rebuild: M1 fetch +
+            # chunked pass`. Measured on this machine the rebuild took 19 SECONDS —
+            # status stayed 'loading' with zoneFormed still climbing — so the fixed
+            # wait read a half-built state and called it a failure. Wait for the
+            # rebuild to actually finish (status ok AND the zones formed), with a
+            # generous ceiling because this is an upper bound, not a duration.
+            st3 = None
+            for _ in range(200):
+                pg.wait_for_timeout(250)
+                st3 = pg.evaluate("""() => {
+                  const s = (window.__app.PineUI.debug(window.__pane) || [])[0];
+                  return { status: s.status, boxes: s.boxes, labels: s.labels, zoneFormed: s.zoneFormed };
+                }""")
+                if st3 and st3['status'] == 'ok' and st3['boxes'] > 6:
+                    break
+            check('after Ok+rebuild: daysBack=3 formed multi-day zones', st3 and st3['status'] == 'ok' and st3['boxes'] > 6, st3)
             layer_hidden = pg.evaluate("() => document.getElementById('popup-layer').classList.contains('hidden')")
             check('dialog closed cleanly', layer_hidden)
             pg.screenshot(path=os.path.join(SHOTS, 'r77-786-daysback3.png'))

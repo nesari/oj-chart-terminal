@@ -98,29 +98,56 @@ def main():
                     break
                 time.sleep(1.2)
             check('runtime ok with boxes on the chart', st and st['status'] == 'ok' and st['boxes'] > 0, st)
-            # all-session audit: widen Days Back AFTER the initial pass is done
+            # all-session audit: widen Days Back AFTER the initial pass is done.
+            # ROUND359: this used to poke `inst.inputs[def.id] = 3` and then call
+            # recomputePine. That path no longer re-runs the script, and should not:
+            # recomputePine skips a pass when the HISTORY SIGNATURE is unchanged
+            # (ROUND298), because an input edit is supposed to go through the
+            # settings dialog, which calls rebuild() itself. So the poke was a
+            # silent no-op — daysBack stayed at its default 1 and only the five
+            # sessions already open today had formed (NY never did), making the
+            # audit fail on the wall clock, not on a timezone bug. Drive the real
+            # user path instead: row click -> edit Days Back -> Ok.
             ov = pg.evaluate("""() => {
-              const s = (window.__app.PineUI.debug(window.__pane) || [])[0];
-              if (!s || !s.inputDefs) return false;
-              const def = s.inputDefs.find((d) => (d.title || '').toLowerCase() === 'days back');
-              if (!def) return false;
-              window.__inst.inputs[def.id] = 3;   // all six sessions across 3 days
+              const row = document.querySelector('.ind-row[data-pine]');
+              if (!row) return false;
+              row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+              return true;
+            }""")
+            pg.wait_for_timeout(1200)
+            ov = ov and pg.evaluate("""() => {
+              const inps = [...document.querySelectorAll('#popup-layer .ind-settings .pine-inp')];
+              const db = inps.find((el) => ((el.querySelector('span') || {}).textContent || '').trim() === 'Days Back');
+              if (!db) return false;
+              const inp = db.querySelector('input[type=number]');
+              if (!inp) return false;
+              inp.value = '3';   // all six sessions across 3 days
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              inp.dispatchEvent(new Event('change', { bubbles: true }));
               return true;
             }""")
             check('Days Back override applied (all-session audit)', ov)
-            pg.wait_for_timeout(1700)
-            pg.evaluate("() => window.__app.Manager.recomputePine(window.__pane)")
-            deadline2 = time.time() + 60
+            if ov:
+                pg.click('#popup-layer .ind-settings .ist-ok')
+            # wait for the rebuild the dialog triggered, and for the six zones
+            deadline2 = time.time() + 90
             st2 = None
+            keys_seen = []
             while time.time() < deadline2:
-                st2 = pg.evaluate("""() => {
+                got = pg.evaluate("""() => {
                   const s = (window.__app.PineUI.debug(window.__pane) || [])[0];
-                  return s ? { status: s.status, boxes: s.boxes } : null;
+                  if (!s || !s.rt) return { st: null, keys: [] };
+                  const keys = new Set();
+                  for (const [, lb] of s.rt.store.label) keys.add(String(lb.text).trim().split(' (')[0].trim());
+                  return { st: { status: s.status, boxes: s.boxes, lastRunMs: s.lastRunMs,
+                                 serverOffSec: s.serverOffSec }, keys: [...keys] };
                 }""")
-                if st2 and st2['status'] == 'ok' and st2['boxes'] > 0:
+                st2 = got['st']
+                keys_seen = got['keys']
+                if (st2 and st2['status'] == 'ok' and st2['boxes'] > 0
+                        and st.get('lastRunMs') != st2.get('lastRunMs') and len(keys_seen) >= 6):
                     # a re-run is only trustworthy once lastRunMs CHANGED (new pass ran)
-                    if st.get('lastRunMs') != st2.get('lastRunMs'):
-                        break
+                    break
                 time.sleep(1.0)
             check('runtime uses the feed offset (10800s)', st and st['serverOffSec'] == 10800, st and st['serverOffSec'])
             check('lastRunMs telemetry recorded', st and isinstance(st['lastRunMs'], int) and st['lastRunMs'] > 0, st and st['lastRunMs'])

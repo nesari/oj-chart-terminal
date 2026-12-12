@@ -37,14 +37,31 @@ def serve_http():
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=os.path.join(ROOT, 'src'))
     http.server.ThreadingHTTPServer(('127.0.0.1', PORT_HTTP), handler).serve_forever()
 
-ADD_JS = """async ({name, src}) => {
+ADD_JS = """async ({name, src, want}) => {
   const A = window.__app;
   const pane = A.App.panes[0];
   const rec = A.PineScriptsStore.create(name, src);
   const inst = A.PineUI.add(pane, rec.id);
   await A.PineUI.rebuild(pane, inst);
-  await new Promise((r) => setTimeout(r, 3000));
-  const st = A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === inst.id);
+  /* ROUND359: this used to be `await new Promise(r => setTimeout(r, 3000))` and
+     then a single read. The full pass is CHUNKED and yields every 400 bars, so
+     `store.box.size + line.size + label.size` grows as the pass proceeds —
+     measured 41, 75 and 100+ for the same script on the same machine. A fixed
+     3s read is therefore a race against the pass, not a measurement, and a slow
+     CI runner loses it. Wait for the CONDITION the assertion cares about
+     (counting stops growing / reaches the expected floor), not for a duration. */
+  const st0 = () => A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === inst.id);
+  const draw = (s) => (s ? (s.boxes + s.lines + s.labels) : -1);
+  let last = -1, stable = 0;
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 250));
+    const s = st0();
+    const d = draw(s);
+    if (d >= (want || 0) && d > 0) { last = d; break; }
+    if (d === last) { stable++; if (stable >= 4) break; } else { stable = 0; last = d; }
+  }
+  const st = st0();
   let shapes = -1;
   if (st && st.rt) shapes = st.rt.out.shapes ? st.rt.out.shapes.size : -1;
   return {
@@ -103,13 +120,28 @@ def main():
             for name, f, expect in cases:
                 with open(os.path.join(corpus, f), encoding='utf-8') as fh:
                     src = fh.read()
-                r = page.evaluate(ADD_JS, {'name': name, 'src': src})
+                r = page.evaluate(ADD_JS, {'name': name, 'src': src, 'want': max(expect.values()) if expect else 0})
                 print('    engine:', name, r.get('status'), 'plots=', r.get('plots'), 'shapes=', r.get('shapes'), 'draw=', r.get('drawings'), 'bars=', r.get('bars'), str(r.get('errors'))[:120])
                 check(name + ' engine ok', r['status'] == 'ok', r)
                 for k, minimum in expect.items():
                     check(name + ' ' + k + '>=' + str(minimum), (r.get(k) or -1) >= minimum, r.get(k))
-                px = page.evaluate(PIXELS_JS)
-                check(name + ' paints pixels', px is not None and px > 500, px)
+                # ROUND359: this was a SINGLE canvas sample taken right after the
+                # add, so a slow machine that had not finished the first paint gave
+                # 380 inked subpixels while the same suite passes locally — the
+                # "single-sample ink probe" flake this project already documented.
+                # Poll for the paint, keep the BEST sample, and force a frame so the
+                # loop cannot sit on a stale canvas.
+                px = None
+                best = None
+                for _ in range(20):
+                    page.evaluate("() => { if (window.__app && window.__app.Manager && window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
+                    px = page.evaluate(PIXELS_JS)
+                    if px is not None and (best is None or px > best):
+                        best = px
+                    if best is not None and best > 500:
+                        break
+                    page.wait_for_timeout(150)
+                check(name + ' paints pixels', best is not None and best > 500, best)
             check('zero page errors', len(errors) == 0, errors[:3])
             browser.close()
     finally:

@@ -346,10 +346,18 @@ def main():
                       return r.top + y;
                     }""")
                     lx = blocked['panel']['r'] + 220
-                    pg.mouse.move(lx, ly2)
-                    pg.wait_for_timeout(2300)
-                    check7('same line outside the panel: hold works, tag shows',
-                           pg.evaluate(tip_state) == 'block')
+                    # ROUND359: `ly2` can legitimately be None — the order line may
+                    # vanish between the two reads when a live tick fills the stop.
+                    # mouse.move(None, …) then raised and killed the whole suite with
+                    # a traceback instead of reporting anything. Say what happened.
+                    if ly2 is None:
+                        print('  skip same-line-outside-panel — the resting order left '
+                              'between reads (a tick filled it)')
+                    else:
+                        pg.mouse.move(lx, ly2)
+                        pg.wait_for_timeout(2300)
+                        check7('same line outside the panel: hold works, tag shows',
+                               pg.evaluate(tip_state) == 'block')
                 if not panel_fails:
                     break
             FAILS.extend(panel_fails)
