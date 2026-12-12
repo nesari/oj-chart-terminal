@@ -67,7 +67,16 @@ def main():
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         page.goto(f'http://127.0.0.1:{PORT_HTTP}/renderer/index.html?mode=demo')
-        page.wait_for_timeout(2500)
+        # ROUND359: a fixed 2.5s was the whole boot budget. The DOM shell exists
+        # first, so the .pane-root checks below passed, but `window.__app` (and
+        # its Manager) is wired only after the app boots — on the CI runner the
+        # very next evaluate threw "Cannot read properties of undefined" and the
+        # suite died with a traceback instead of a verdict. Wait for the object
+        # the assertions actually need.
+        page.wait_for_function(
+            "() => window.__app && window.__app.Manager && window.__app.App && window.__app.App.panes.length",
+            timeout=30000)
+        page.wait_for_timeout(600)
 
         print('— [1] boot with the adaptive render loop —')
         panes = page.eval_on_selector_all('.pane-root', 'els => els.length')

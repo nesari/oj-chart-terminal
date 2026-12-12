@@ -300,8 +300,18 @@ def main():
             page.wait_for_selector('#app:not(.hidden)', timeout=20000)
             page.wait_for_function("() => window.__app && window.__app.App.panes.length && window.__app.App.panes[0].bars.length > 100", timeout=25000)
             page.evaluate(SETUP_JS)
-            page.wait_for_timeout(4000)
-            c0 = page.evaluate(COLORED_JS)
+            # ROUND359: condition-based, like every other canvas probe here. A
+            # fixed 4s could read the canvas before the first Pine paint; the
+            # measurement below is what the rest of the suite compares against,
+            # so a low baseline poisoned two later checks.
+            c0 = -1
+            deadline_paint = time.time() + 20
+            while time.time() < deadline_paint:
+                c0 = max(c0, page.evaluate(COLORED_JS))
+                if c0 > 10000:
+                    break
+                page.evaluate("() => { if (window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
+                page.wait_for_timeout(250)
             check('supertrend paints', c0 > 10000, c0)
             t = page.evaluate(TABS_JS)
             check('three tabs', t['tabs'] == ['Inputs', 'Style', 'Visibility'], t['tabs'])
@@ -316,8 +326,18 @@ def main():
             check('and on the same line as Remove', t['sameLine'] is True, t['sameLine'])
             check('style/vis bodies hidden on open (CSP-safe)', t['initHidden'] is True, t['initHidden'])
             nrows = page.evaluate(EYE_OFF_JS)
-            page.wait_for_timeout(2500)
-            c1 = page.evaluate(COLORED_JS)
+            # ROUND359: one read after 2.5s — measured 14735 -> 13994 (95% kept)
+            # on a run where the hide had not repainted yet, i.e. a failure that
+            # says nothing about the product. Poll for the DROP and keep the
+            # lowest reading (hiding a plot only removes ink).
+            c1 = c0
+            deadline_hide = time.time() + 15
+            while time.time() < deadline_hide:
+                c1 = min(c1, page.evaluate(COLORED_JS))
+                if c1 < c0 * 0.9:
+                    break
+                page.evaluate("() => { if (window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
+                page.wait_for_timeout(250)
             check('dialog eye-off removes a plot', c1 < c0 * 0.9, f'{c0} -> {c1} (rows {nrows})')
             mg = page.evaluate(MAGENTA_SET_JS)
             # stale guard: recomputePine skips fresh states, so outlive the
@@ -342,8 +362,19 @@ def main():
             check('precision:0 trims legend decimals', leg is not None and '.' not in (leg or ''), repr(leg))
             top0 = page.evaluate(TOPSTRIP_JS)
             loc = page.evaluate(LOC_UI_JS)
-            page.wait_for_timeout(4000)
-            top1 = page.evaluate(TOPSTRIP_JS)
+            # ROUND359: a single read after a fixed 4s. On a loaded runner the
+            # overlay can still be the pre-change frame, so both markers and the
+            # baseline read the same thing and the check fails on a correct
+            # repaint. Poll for the move, forcing a frame, and keep the BEST
+            # sample (ink only grows when the markers really moved up).
+            top1 = top0
+            deadline_top = time.time() + 15
+            while time.time() < deadline_top:
+                page.evaluate("() => { if (window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
+                page.wait_for_timeout(250)
+                top1 = max(top1, page.evaluate(TOPSTRIP_JS))
+                if top1 > top0 + 100:
+                    break
             check('location selects on shape rows', loc['locSels'] >= 2, loc)
             check('dialog location persists to inst.style', loc['locSet'] >= 1, loc)
             check('loc=top moves markers to the top strip', top1 > top0 + 100, {'top0': top0, 'top1': top1})

@@ -288,7 +288,23 @@ def main():
                   const img = ctx.getImageData(0, 0, cv.width, cv.height).data;
                   let colored = 0;
                   for (let i = 3; i < img.length; i += 4) if (img[i] > 8) colored++;
-                  return { colored };
+                  /* ROUND359: when the ONLY number is 0 the failure cannot say
+                     whether the canvas is blank or the whole page stopped
+                     painting. Report the other canvases, the Pine state and the
+                     pass flag so the next red run explains itself. */
+                  let otherInk = 0;
+                  for (const c of document.querySelectorAll('canvas')) {
+                    if (c === cv) continue;
+                    try {
+                      const i2 = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                      let n2 = 0;
+                      for (let i = 3; i < i2.length; i += 4) if (i2[i] > 8) n2++;
+                      otherInk = Math.max(otherInk, n2);
+                    } catch (e) {}
+                  }
+                  const st = (window.__app.PineUI.debug(pane) || [])[0] || {};
+                  return { colored, otherInk, status: st.status, boxes: st.boxes,
+                           running: pane._pineRunning || 0 };
                 }""")
                 if pix and (not best or pix['colored'] > best['colored']):
                     best = pix

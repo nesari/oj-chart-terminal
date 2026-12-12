@@ -142,23 +142,37 @@ def main():
             print('[3] PIXEL PROOF: the drawings are actually ON the canvas')
             # ROUND359: one sample, no poll — the "single-sample ink probe" flake
             # this project already documented. Poll, keep the BEST sample, and mark
-            # chart activity so the loop cannot sit on a stale canvas.
+            # chart activity so the loop cannot sit on a stale canvas. The payload
+            # also reports the other canvases and the Pine state: a bare 0 cannot
+            # distinguish "wrong canvas" from "the whole page stopped painting".
             best_pix = None
             for _ in range(60):
                 pg.evaluate("() => { if (window.__app && window.__app.Manager && window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
                 pix = pg.evaluate("""() => {
-              const pane = window.__pane;
-              const cv = pane._pineCanvases && pane._pineCanvases.fg;
-              if (!cv) return null;
-              const ctx = cv.getContext('2d');
-              const img = ctx.getImageData(0, 0, cv.width, cv.height).data;
-              let colored = 0;
-              for (let i = 3; i < img.length; i += 4) if (img[i] > 8) colored++;
-              return { w: cv.width, h: cv.height, colored };
-            }""")
+                  const pane = window.__pane;
+                  const cv = pane._pineCanvases && pane._pineCanvases.fg;
+                  if (!cv) return null;
+                  const ctx = cv.getContext('2d');
+                  const img = ctx.getImageData(0, 0, cv.width, cv.height).data;
+                  let colored = 0;
+                  for (let i = 3; i < img.length; i += 4) if (img[i] > 8) colored++;
+                  let otherInk = 0;
+                  for (const c of document.querySelectorAll('canvas')) {
+                    if (c === cv) continue;
+                    try {
+                      const i2 = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                      let n2 = 0;
+                      for (let i = 3; i < i2.length; i += 4) if (i2[i] > 8) n2++;
+                      otherInk = Math.max(otherInk, n2);
+                    } catch (e) {}
+                  }
+                  const st = (window.__app.PineUI.debug(pane) || [])[0] || {};
+                  return { w: cv.width, h: cv.height, colored, otherInk,
+                           status: st.status, boxes: st.boxes, running: pane._pineRunning || 0 };
+                }""")
                 if pix and (best_pix is None or pix['colored'] > best_pix['colored']):
                     best_pix = pix
-                if best_pix and best_pix['colored'] > 3000:
+                if pix and pix['colored'] > 3000:
                     break
                 pg.wait_for_timeout(200)
             check('foreground canvas painted (thousands of colored px)',
