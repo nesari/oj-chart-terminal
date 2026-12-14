@@ -306,16 +306,66 @@ def main():
                     dir_bad.append((r['sym'], 'red on a rising series', r['red'])); dir_ok = False
                 elif r['green'] and not rising:
                     dir_bad.append((r['sym'], 'green on a falling series', r['green'])); dir_ok = False
-                if r['colTop'][0] >= 0 and r['colTop'][-1] >= 0:
-                    first_higher = c[0] > c[-1]
-                    if first_higher and not (r['colTop'][0] < r['colTop'][-1]):
-                        dir_bad.append((r['sym'], 'rising prices drawn falling',
-                                        r['colTop'][0], r['colTop'][-1])); dir_ok = False
-                    if (not first_higher) and c[0] != c[-1] and not (r['colTop'][0] > r['colTop'][-1]):
-                        dir_bad.append((r['sym'], 'falling prices drawn rising',
-                                        r['colTop'][0], r['colTop'][-1])); dir_ok = False
+                # ROUND360b: the slope can only be judged when the price move is
+                # VISIBLE. A 0.0001 move over a 16px canvas rounds to the same
+                # pixel row, and CI caught this suite calling that "drawn rising"
+                # (top 10 vs 10) on a correct paint. Compare in canvas pixels.
+                if r['colTop'] and r['colTop'][0] >= 0 and r['colTop'][-1] >= 0 and r.get('cvH'):
+                    rng = max(c) - min(c)
+                    px_delta = (abs(c[0] - c[-1]) / rng * (r['cvH'] - 2)) if rng > 0 else 0
+                    if px_delta >= 1.0:
+                        first_higher = c[0] > c[-1]
+                        if first_higher and not (r['colTop'][0] < r['colTop'][-1]):
+                            dir_bad.append((r['sym'], 'rising prices drawn falling',
+                                            r['colTop'][0], r['colTop'][-1])); dir_ok = False
+                        if (not first_higher) and not (r['colTop'][0] > r['colTop'][-1]):
+                            dir_bad.append((r['sym'], 'falling prices drawn rising',
+                                            r['colTop'][0], r['colTop'][-1])); dir_ok = False
             check('the spark colour and slope follow the closes (measured, not assumed)',
                   dir_ok, dir_bad)
+
+            # ROUND360b: the live series can legitimately be flat, so the slope
+            # check above skips sub-pixel moves. Pin both directions with a KNOWN
+            # series through the panel's own paint call, so "drawn upside down"
+            # can never pass just because today's demo data happened to be flat.
+            det = page.evaluate("""() => {
+              const W = window.__app.Watchlist;
+              const row = document.querySelector('#wl-list .wl-trow');
+              const cell = row.querySelector('.wl-c-spark');
+              const sym = row.dataset.sym;
+              const saved = (W.ref[sym] || {}).closes;
+              const read = () => {
+                const cv = cell.querySelector('canvas.wl-spark');
+                if (!cv) return { err: 'no canvas' };
+                const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+                const w = cv.width, h = cv.height;
+                const colTop = new Array(w).fill(-1);
+                let red = 0, green = 0;
+                for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+                  const i = (y * w + x) * 4;
+                  if (d[i + 3] < 8) continue;
+                  if (colTop[x] < 0) colTop[x] = y;
+                  if (d[i] > 170 && d[i + 1] < 130) red++;
+                  else if (d[i + 1] > 130 && d[i] < 130) green++;
+                }
+                return { top0: colTop[0], topN: colTop[w - 1], ink: colTop.filter((v) => v >= 0).length, red, green };
+              };
+              const paint = (closes) => {
+                W.ref[sym] = Object.assign({}, W.ref[sym], { closes });
+                W.drawSpark(cell, sym);
+                return read();
+              };
+              const up = paint(Array.from({ length: 30 }, (_, i) => 100 + i));
+              const down = paint(Array.from({ length: 30 }, (_, i) => 129 - i));
+              W.ref[sym] = Object.assign({}, W.ref[sym], { closes: saved });
+              W.drawSpark(cell, sym);
+              return { up, down };
+            }""")
+            check('a known rising series is drawn rising and green; a falling one falling and red',
+                  det['up']['top0'] > det['up']['topN'] and det['up']['green'] > 0 and det['up']['red'] == 0
+                  and det['down']['top0'] < det['down']['topN'] and det['down']['red'] > 0
+                  and det['down']['green'] == 0,
+                  det)
 
             off = page.evaluate("""() => {
               const W = window.__app.Watchlist;
