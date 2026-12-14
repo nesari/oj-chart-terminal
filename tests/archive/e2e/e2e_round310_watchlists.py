@@ -209,6 +209,136 @@ def main():
             check('the Crypto list kept its symbols', crypto and crypto['symbols'] == ['BTCUSD', 'ETHUSD'],
                   crypto and crypto['symbols'])
 
+            # ---------------- the Spark column (roadmap P1-03) ----------
+            print('  -- Spark: 30 daily closes drawn per row --')
+            page.evaluate("() => window.__app.RightPanel.showTab('watchlist')")
+            settle(page, "() => !!window.__app.Watchlist.open", 4000)
+            page.evaluate("""() => {
+              const W = window.__app.Watchlist;
+              W.view.table = true;
+              W.render();
+            }""")
+            menu = page.evaluate("""() => {
+              document.getElementById('wl-view-btn').click();
+              const m = document.querySelector('.popup.wl-menu');
+              return { items: [...(m ? m.querySelectorAll('.wl-m-item') : [])].map((b) => b.textContent.trim()) };
+            }""")
+            check('the Customize menu offers Spark', 'Spark' in menu['items'], menu['items'])
+            check('and no longer offers Extended Hours (no feed can fill it)',
+                  'Extended Hours' not in menu['items'], menu['items'])
+            page.evaluate("""() => [...document.querySelectorAll('.popup .wl-m-item')]
+              .find((b) => b.textContent.trim() === 'Spark').click()""")
+            page.mouse.click(20, 500)  # click-away closes the popup
+
+            SPARK_JS = """() => {
+              const W = window.__app.Watchlist;
+              const head = document.querySelector('#wl-list .wl-thead');
+              const rows = [...document.querySelectorAll('#wl-list .wl-trow')].slice(0, 6);
+              const out = rows.map((r) => {
+                const cell = r.querySelector('.wl-c-spark');
+                const cv = cell && cell.querySelector('canvas.wl-spark');
+                const ref = W.ref[r.dataset.sym];
+                const o = { sym: r.dataset.sym, cell: !!cell, cv: !!cv, ink: -1,
+                            cssW: null, cssH: null, colTop: null, red: 0, green: 0,
+                            closes: ref && ref.closes ? ref.closes.slice(-30) : [] };
+                if (!cv) return o;
+                o.cssW = getComputedStyle(cv).width;
+                o.cssH = getComputedStyle(cv).height;
+                const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+                const w = cv.width, h = cv.height;
+                const colTop = new Array(w).fill(-1);
+                let ink = 0;
+                for (let y = 0; y < h; y++) {
+                  for (let x = 0; x < w; x++) {
+                    const i = (y * w + x) * 4;
+                    if (d[i + 3] < 8) continue;
+                    ink++;
+                    if (colTop[x] < 0) colTop[x] = y;
+                    if (d[i] > 170 && d[i + 1] < 130 && d[i + 2] < 130) o.red++;
+                    else if (d[i + 1] > 130 && d[i] < 130) o.green++;
+                  }
+                }
+                o.ink = ink;
+                o.colTop = colTop;
+                o.cvW = w; o.cvH = h;
+                return o;
+              });
+              return {
+                header: head ? [...head.querySelectorAll('.wl-c')].map((c) => c.textContent) : [],
+                rows: out,
+              };
+            }"""
+            spark = None
+            deadline_spark = time.time() + 30
+            while time.time() < deadline_spark:
+                spark = page.evaluate(SPARK_JS)
+                rows_now = spark['rows'] if spark else []
+                if rows_now and all(r['cv'] and r['ink'] > 5 for r in rows_now):
+                    break
+                time.sleep(0.3)
+            check('the table header gained a Spark column and lost Ext',
+                  spark is not None and 'Spark' in spark['header'] and 'Ext' not in spark['header'],
+                  spark and spark['header'])
+            check('every row paints a 60x16 spark canvas',
+                  bool(spark and spark['rows']) and all(
+                      r['cv'] and r['cssW'] == '60px' and r['cssH'] == '16px' for r in spark['rows']),
+                  spark and [(r['sym'], r['cssW'], r['cssH']) for r in spark['rows']])
+            check('the polyline has ink in every row (not an empty canvas)',
+                  bool(spark and spark['rows']) and all(r['ink'] > 5 for r in spark['rows']),
+                  spark and [(r['sym'], r['ink']) for r in spark['rows']])
+            check('the drawing spans the full width (a series, not a dot)',
+                  bool(spark and spark['rows']) and all(
+                      r['cv'] and r['colTop'] and r['colTop'][0] >= 0 and r['colTop'][-1] >= 0
+                      and sum(1 for v in r['colTop'] if v >= 0) > r['cvW'] * 0.9
+                      for r in spark['rows']),
+                  spark and [(r['sym'], r['cvW'], sum(1 for v in (r['colTop'] or []) if v >= 0))
+                             for r in spark['rows']])
+
+            dir_ok, dir_bad = True, []
+            for r in (spark['rows'] if spark else []):
+                c = r['closes']
+                if len(c) < 2 or r['cvW'] is None:
+                    continue
+                rising = c[-1] >= c[0]
+                if r['red'] and r['green']:
+                    dir_bad.append((r['sym'], 'two colours', r['red'], r['green'])); dir_ok = False
+                elif r['red'] and rising:
+                    dir_bad.append((r['sym'], 'red on a rising series', r['red'])); dir_ok = False
+                elif r['green'] and not rising:
+                    dir_bad.append((r['sym'], 'green on a falling series', r['green'])); dir_ok = False
+                if r['colTop'][0] >= 0 and r['colTop'][-1] >= 0:
+                    first_higher = c[0] > c[-1]
+                    if first_higher and not (r['colTop'][0] < r['colTop'][-1]):
+                        dir_bad.append((r['sym'], 'rising prices drawn falling',
+                                        r['colTop'][0], r['colTop'][-1])); dir_ok = False
+                    if (not first_higher) and c[0] != c[-1] and not (r['colTop'][0] > r['colTop'][-1]):
+                        dir_bad.append((r['sym'], 'falling prices drawn rising',
+                                        r['colTop'][0], r['colTop'][-1])); dir_ok = False
+            check('the spark colour and slope follow the closes (measured, not assumed)',
+                  dir_ok, dir_bad)
+
+            off = page.evaluate("""() => {
+              const W = window.__app.Watchlist;
+              W.view.spark = false;
+              W.render();
+              return document.querySelectorAll('#wl-list .wl-trow canvas.wl-spark').length;
+            }""")
+            check('turning the column off removes the canvases', off == 0, off)
+            page.evaluate("""() => {
+              const W = window.__app.Watchlist;
+              W.view.spark = true;
+              W.render();
+            }""")
+            off2 = page.evaluate("""() => {
+              const W = window.__app.Watchlist;
+              const n = document.querySelectorAll('#wl-list .wl-trow canvas.wl-spark').length;
+              W.view.table = false;
+              W.render();
+              return { n, compact: document.querySelectorAll('#wl-list canvas.wl-spark').length };
+            }""")
+            check('it repaints when re-enabled, and compact mode does not show it',
+                  off2['n'] > 0 and off2['compact'] == 0, off2)
+
             # ---------------- delete the active list --------------------
             print('  -- deleting the ACTIVE list moves the pointer --')
             deleted = page.evaluate("""() => {

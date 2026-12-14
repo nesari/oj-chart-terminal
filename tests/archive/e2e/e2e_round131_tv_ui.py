@@ -179,7 +179,11 @@ def main():
             # since gained a real "Alerts" column — a working menu read as broken.
             # The invariant is the ORIGINAL columns present in order; a new column
             # is a feature, not a regression. Losing one, or reordering, still fails.
-            base_cols = ['Last', 'Change', 'Change %', 'Volume', 'Extended Hours', 'Logo', 'Symbol', 'Name']
+            # ROUND360: "Extended Hours" was removed on purpose (roadmap P1-03):
+            # neither feed can fill it, so the checkbox only painted dashes. The
+            # contract is now Last..Volume in order — a TV-parity column that
+            # actually has data in front of "Logo".
+            base_cols = ['Last', 'Change', 'Change %', 'Volume', 'Logo', 'Symbol', 'Name']
             cols = [c for c in (menu['cols'] if menu else []) if c]
             check('the \u2026 menu = Table view switch + columns + logo + 2 radios',
                   bool(menu) and menu['tv'] and menu['radios'] == 2 and

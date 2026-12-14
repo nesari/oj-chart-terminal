@@ -4,7 +4,7 @@
  * The panel is a pixel-faithful replica of the TradingView watchlist:
  *   - compact mode: [logo] [symbol + description] [last price with a
  *     superscript last digit] and [change + change%] underneath, green/red
- *   - table mode: Symbol | Last | Chg | Chg% | Vol | Ext columns
+ *   - table mode: Symbol | Last | Chg | Chg% | Vol | Spark | Alerts columns
  *   - header: title + chevron, "+" add symbol, grid (instant table toggle)
  *     and "…" opening the TV "Table view" dropdown (Table view switch,
  *     CUSTOMIZE COLUMNS, SYMBOL DISPLAY logo/title radio)
@@ -15,7 +15,14 @@
  *     every 10 min — the same reference TV uses), so Chg/Chg% match the
  *     platform instead of an arbitrary session start
  *   - Vol is the current daily bar's volume, formatted "741.26 K"
- *   - Extended Hours has no source on our feeds yet: the column shows "—"
+ *   - Spark is an optional column: a 60x16 polyline of the last 30 daily
+ *     closes per symbol (geometry in watchlist-spark.js), coloured by the
+ *     session direction — the trend the old panel could only show by chart.
+ *   - Extended Hours was REMOVED (ROUND360, roadmap P1-03). Neither provider
+ *     can fill it: MT5 streams the broker's quote sessions only, and the demo
+ *     feed is continuous 24/7. A checkbox that paints "—" for every row was a
+ *     dead control advertising data the platform does not have. If a future
+ *     provider streams pre/post sessions, add the column back with that feed.
  * BUG-013 lifecycle kept intact: while the panel is OPEN every listed symbol
  * holds one ref-counted subscription (Manager.acquireSub/releaseSub); rows
  * that stop ticking dim to a "stale" state with an explanatory tooltip.
@@ -32,13 +39,14 @@ import { Manager } from '../chart/manager.js';
 import { Toolbar } from '../chart/toolbar.js';
 import { UI } from '../drawing/ui.js';
 import { WatchlistLists as Watchlists } from './watchlist-lists.js';
+import { sparkGeometry, SPARK_W, SPARK_H } from './watchlist-spark.js';
 
 const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, open: false, ref: {} };
 
   /* ROUND131 view config (TV "Table view" dropdown):
      table mode + per-column visibility + symbol display (logo/title) */
   Watchlist.view = Object.assign(
-    { table: false, last: true, chg: true, chgpct: true, vol: false, ext: false, alerts: false,
+    { table: false, last: true, chg: true, chgpct: true, vol: false, spark: false, alerts: false,
       logo: true, title: 'symbol' },
     U.lsGet('mt5_wl_tv', {})
   );
@@ -128,12 +136,16 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
     for (const sym of syms) {
       if (Watchlist.ref[sym] && Date.now() - (Watchlist.ref[sym].at || 0) < 9 * 60e3) continue;
       try {
-        const r = await App.feed.bars(sym, 'D1', 3);
+        /* ROUND360 (roadmap P1-03): 31 daily bars, not 3 — the extra 30 feed
+           the Spark column's closes; the last two still give prev close + the
+           day's volume. One request per symbol either way. */
+        const r = await App.feed.bars(sym, 'D1', 31);
         const bars = (r && r.bars) || [];
         if (bars.length >= 2) {
           const last = bars[bars.length - 1];
           const prev = bars[bars.length - 2];
-          Watchlist.ref[sym] = { pc: prev.close, vol: last.volume || 0, at: Date.now() };
+          const closes = bars.map((b) => b.close).filter((v) => typeof v === 'number' && isFinite(v)).slice(-30);
+          Watchlist.ref[sym] = { pc: prev.close, vol: last.volume || 0, closes, at: Date.now() };
           Watchlist._dirty[sym] = true;
         }
       } catch (e) { /* provider without D1 — dash-only cells */ }
@@ -238,7 +250,10 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
           colRow('chg', 'Change');
           colRow('chgpct', 'Change %');
           colRow('vol', 'Volume');
-          colRow('ext', 'Extended Hours');
+          /* ROUND360 (roadmap P1-03): the optional 30-day sparkline replaces the
+             "Extended Hours" row — that feed does not exist on MT5/demo, so the
+             checkbox only ever painted dashes. */
+          colRow('spark', 'Spark');
           /* ROUND310 (roadmap P1-03): the Alerts column shows whether the row is
              being watched — the only place in the panel that says so besides the
              bell hover state. */
@@ -375,7 +390,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
     if (V.chg) c.push('chg');
     if (V.chgpct) c.push('chgpct');
     if (V.vol) c.push('vol');
-    if (V.ext) c.push('ext');
+    if (V.spark) c.push('spark');
     if (V.alerts) c.push('alerts');
     return c;
   }
@@ -415,7 +430,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
       /* table header row sharing the SAME grid template as the body rows */
       const cols = columns();
       const head = U.el('div', 'wl-row wl-head wl-thead', list);
-      const labels = { sym: 'Symbol', last: 'Last', chg: 'Chg', chgpct: 'Chg%', vol: 'Vol', ext: 'Ext', alerts: 'Alerts' };
+      const labels = { sym: 'Symbol', last: 'Last', chg: 'Chg', chgpct: 'Chg%', vol: 'Vol', spark: 'Spark', alerts: 'Alerts' };
       for (const c of cols) U.el('span', 'wl-c wl-c-' + c, head).textContent = labels[c];
       applyGrid(head, cols);
     }
@@ -442,7 +457,7 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
           `<span class="wl-c wl-c-chg">\u2014</span>` +
           `<span class="wl-c wl-c-chgpct">\u2014</span>` +
           `<span class="wl-c wl-c-vol">\u2014</span>` +
-          `<span class="wl-c wl-c-ext">\u2014</span>` +
+          `<span class="wl-c wl-c-spark"></span>` +
           `<span class="wl-c wl-c-alerts">\u2014</span>`;
         applyGrid(row, cols);
         if (logoVisible) {
@@ -454,12 +469,16 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
         }
         /* hide the cells whose columns are off (grid track list already
            excludes them, the spans just must not paint) */
-        for (const c of ['last', 'chg', 'chgpct', 'vol', 'ext']) {
+        for (const c of ['last', 'chg', 'chgpct', 'vol', 'spark']) {
           if (!cols.includes(c)) {
             const el = row.querySelector('.wl-c-' + c);
             if (el) el.style.display = 'none';
           }
         }
+        /* ROUND360: the spark cell gets a canvas only when the column is on and
+           the daily closes are known. `render()` runs after every ref fetch, so
+           the polyline is at most one 10-minute refresh old, like Vol. */
+        if (cols.includes('spark')) drawSpark(row.querySelector('.wl-c-spark'), sym);
       } else {
         row.innerHTML = logoHtml +
           `<span class="wl-id">` +
@@ -626,11 +645,37 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
       gain: 'Gainers', lose: 'Losers' }[Watchlist.sort] || 'Sort by';
   }
 
+  /* ROUND360: paint the 30-session spark. A missing/short series leaves the
+     honest dash — never a straight line pretending to be data. */
+  function drawSpark(cell, sym) {
+    if (!cell) return;
+    U.clear(cell);
+    const g = sparkGeometry((Watchlist.ref[sym] || {}).closes);
+    if (!g) { cell.textContent = '\u2014'; return; }
+    const cv = document.createElement('canvas');
+    cv.className = 'wl-spark';
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    cv.width = Math.round(SPARK_W * dpr);
+    cv.height = Math.round(SPARK_H * dpr);
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    ctx.beginPath();
+    g.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.strokeStyle = g.color;
+    ctx.lineWidth = 1.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    cv.title = 'last 30 daily closes';
+    cell.appendChild(cv);
+  }
+  Watchlist.drawSpark = drawSpark;
+
   /* the shared CSS grid for the table header + rows (CSP-safe: CSSOM).
      Numeric tracks are minmax so narrow panels compress gracefully. */
   function applyGrid(el, cols) {
     const w = { sym: 'minmax(56px, 1fr)', last: 'minmax(56px, 72px)', chg: 'minmax(48px, 60px)',
-      chgpct: 'minmax(44px, 52px)', vol: '54px', ext: '44px', alerts: '38px' };
+      chgpct: 'minmax(44px, 52px)', vol: '54px', spark: 'minmax(56px, 64px)', alerts: '38px' };
     el.style.gridTemplateColumns = cols.map((c) => w[c]).join(' ');
   }
 
@@ -661,7 +706,6 @@ const Watchlist = { prices: {}, dir: {}, _dirty: {}, ba: {}, _lastTickAt: {}, op
       set('.wl-c-chg', chgVal != null ? U.esc(U.fmtPrice(Math.abs(chgVal) < 1e-12 ? 0 : chgVal, priceDigits(sym))) : '\u2014', dirCls);
       set('.wl-c-chgpct', chgPct != null ? U.esc((chgPct >= 0 ? '+' : '\u2212') + Math.abs(chgPct).toFixed(2) + '%') : '\u2014', dirCls);
       set('.wl-c-vol', ref ? U.esc(fmtVol(ref.vol)) : '\u2014');
-      set('.wl-c-ext', '\u2014'); /* extended hours: no feed source yet */
     /* ROUND310 (P1-03): the Alerts column shows a bell when the row is watched. */
     try {
       const A = (typeof window !== 'undefined' && window.__app && window.__app.Alerts) || null;

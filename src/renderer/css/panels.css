@@ -96,9 +96,12 @@
 /* the shrunken logo that rides INSIDE the table Symbol column */
 .wl-logo-sm { width: 16px !important; height: 16px !important; font-size: 8px !important; flex: 0 0 auto; }
 #wl-list.wl-table .wl-c-last, #wl-list.wl-table .wl-c-chg, #wl-list.wl-table .wl-c-chgpct,
-#wl-list.wl-table .wl-c-vol, #wl-list.wl-table .wl-c-ext { text-align: right; }
+#wl-list.wl-table .wl-c-vol { text-align: right; }
 #wl-list.wl-table .wl-c-last { color: var(--text); }
-#wl-list.wl-table .wl-c-vol, #wl-list.wl-table .wl-c-ext { color: var(--text-dim); }
+#wl-list.wl-table .wl-c-vol { color: var(--text-dim); }
+/* ROUND360: the optional sparkline cell — a 60x16 polyline of daily closes */
+#wl-list.wl-table .wl-c-spark { display: flex; align-items: center; justify-content: center; }
+.wl-spark { display: block; width: 60px; height: 16px; }
 
 /* the TV "Table view" dropdown (… menu): switch + columns + symbol display */
 .wl-menu { width: 224px; padding: 8px 6px; }
