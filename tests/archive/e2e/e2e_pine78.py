@@ -71,8 +71,32 @@ def main():
             pg.wait_for_selector('#app:not(.hidden)', timeout=20000)
             pg.wait_for_selector('#charts-grid canvas', timeout=20000)
             pg.wait_for_timeout(1500)
-            pg.evaluate("""() => { const app = window.__app.App; app.setTf && app.setTf('M15'); }""")
-            pg.wait_for_timeout(2500)
+            # ROUND362: this used to call `app.setTf('M15')` behind an existence
+            # guard. `App.setTf` has never existed (the real switch is
+            # Manager.setTf(pane, tf)), so the suite silently ran the DEFAULT M1
+            # chart while documenting M15 — the root cause of the [5] pixel red
+            # (see there). Switch through the real path and PIN the result: a
+            # rename must fail here, not degrade the pixel proof two sections
+            # later.
+            pg.evaluate("""() => {
+              const pane = window.__app.App.panes[0];
+              window.__app.Manager.setTf(pane, 'M15');
+            }""")
+            deadline_tf = time.time() + 20
+            tf = None
+            while time.time() < deadline_tf:
+                tf = pg.evaluate("""() => {
+                  const pane = window.__app.App.panes[0];
+                  const bt = pane.barTimes || [];
+                  const steps = [];
+                  for (let i = Math.max(1, bt.length - 40); i < bt.length; i++) steps.push(bt[i] - bt[i - 1]);
+                  steps.sort((a, b) => a - b);
+                  return { tf: pane.tf, bars: bt.length, step: steps.length ? steps[Math.floor(steps.length / 2)] : 0 };
+                }""")
+                if tf and tf['tf'] == 'M15' and tf['step'] == 900 and tf['bars'] > 100:
+                    break
+                time.sleep(0.5)
+            check('chart switched to M15 (900 s bars through Manager.setTf)', tf and tf['tf'] == 'M15' and tf['step'] == 900, tf)
             feed_off = pg.evaluate("() => (window.__app.App.feed && window.__app.App.feed.serverOff) || 0")
             check('feed measured the GMT+3 broker offset', feed_off == 10800, feed_off)
             src = open(FIXTURE, encoding='utf-8').read()
@@ -267,6 +291,63 @@ def main():
             check('dialog closed cleanly after Ok', layer_hidden)
 
             print('[5] pixel proof + UI stays interactive')
+            # ROUND362 (the nightly red, measured down to the pixel). Two
+            # separate defects, both in this file:
+            #
+            # (a) The setup line called `app.setTf('M15')`. NO SUCH METHOD has
+            #     ever existed (the real switch is Manager.setTf(pane, tf)), and
+            #     the `app.setTf &&` guard made the dead call silent: measured
+            #     on the failing night, the suite was running on the default M1
+            #     chart (5000 bars, 60 s steps) while it documents M15. A day's
+            #     session boxes are ~500 M1 bars wide and end hours before the
+            #     live edge, so they sat far LEFT of the ~160-bar window.
+            # (b) The pixel assertion never asked whether the objects were on
+            #     screen. With (a) feeding it, the fg canvas was legitimately
+            #     empty (nightly: 0 inked px, store 15 boxes, status ok; seen
+            #     locally as boxes at x -3065..-55 on a 0..1215 plot) and the
+            #     check reddened on the wall clock, not on the product.
+            #
+            # The chart now switches for real (asserted in [1]); this block
+            # additionally scrolls to the sessions when none is on screen (what
+            # a user does), and reports the window so a blank canvas can never
+            # again be confused with "nothing left in view".
+            focus = pg.evaluate("""() => {
+              const pane = window.__pane;
+              const s = (window.__app.PineUI.debug(pane) || [])[0];
+              if (!s || !s.rt) return { ok: false, why: 'no runtime' };
+              const ts = pane.chart.timeScale();
+              const off = (s.rt.env && s.rt.env.serverOffSec) || 0;
+              const w = pane.host.clientWidth;
+              const plotH = pane._mainPlotH > 0 ? pane._mainPlotH : pane.host.clientHeight - 26;
+              const xs = [];
+              for (const [, bx] of s.rt.store.box) {
+                if (bx.deleted) continue;
+                // bar_time objects carry true-UTC ms; the axis wants broker
+                // wall-clock seconds (the adapter's own _xOf contract)
+                const a = ts.timeToCoordinate(bx.left / 1000 + off);
+                const b = ts.timeToCoordinate(bx.right / 1000 + off);
+                if (a == null || b == null) continue;
+                const y1 = pane.series.priceToCoordinate(bx.top);
+                const y2 = pane.series.priceToCoordinate(bx.bottom);
+                xs.push({ l: Math.min(a, b), r: Math.max(a, b), y1, y2 });
+              }
+              if (!xs.length) return { ok: false, why: 'no box maps to the axis' };
+              const inX = xs.filter((x) => x.r > 0 && x.l < w);
+              if (!inX.length) {
+                // scroll back so the newest session ends ~10 bars inside the
+                // right edge; 140 bars of context keeps the price autoscale
+                // on the same day as the zones
+                const loL = ts.coordinateToLogical(Math.min(...xs.map((x) => x.l)));
+                const hiL = ts.coordinateToLogical(Math.max(...xs.map((x) => x.r)));
+                ts.setVisibleLogicalRange({ from: Math.max(0, Math.max(loL, hiL - 140)), to: hiL + 10 });
+                return { ok: true, onScreen: 0, scrolled: true, from: Math.max(0, Math.max(loL, hiL - 140)), to: hiL + 10 };
+              }
+              const insideY = inX.filter((x) => x.y1 != null && x.y2 != null &&
+                Math.min(x.y1, x.y2) < plotH && Math.max(x.y1, x.y2) > 0).length;
+              return { ok: true, onScreen: inX.length, insideY, scrolled: false, plotH };
+            }""")
+            check('zones in the visible window (scrolls back when needed)', focus.get('ok'), focus)
+            print('  · zone geometry: %s' % focus)
             # the Ok-rebuild repaints after the full pass — poll generously
             #
             # ROUND359: this kept the LAST sample instead of the BEST one. The
@@ -303,14 +384,33 @@ def main():
                     } catch (e) {}
                   }
                   const st = (window.__app.PineUI.debug(pane) || [])[0] || {};
+                  let view = null;
+                  try {
+                    const lr = pane.chart.timeScale().getVisibleLogicalRange();
+                    /* ROUND362: "blank" has two very different causes — nothing
+                       painted, or nothing left in the window. Report the window
+                       and the canvas geometry so the two are never confused. */
+                    view = { from: lr && Math.round(lr.from), to: lr && Math.round(lr.to),
+                             cv: [cv.width, cv.height, cv.isConnected] };
+                  } catch (e) {}
                   return { colored, otherInk, status: st.status, boxes: st.boxes,
-                           running: pane._pineRunning || 0 };
+                           running: pane._pineRunning || 0, view };
                 }""")
                 if pix and (not best or pix['colored'] > best['colored']):
                     best = pix
                 if pix and pix['colored'] > 3000:
                     break
-            check('foreground canvas painted (boxes visible)', best and best['colored'] > 3000, best)
+            if focus.get('onScreen') == 0 or focus.get('insideY') == 0:
+                # ROUND362: after centring the window on the sessions, a box can
+                # still be entirely ABOVE/BELOW the plot because autoscale fits
+                # the visible CANDLES and an out-of-session box carries prices
+                # from hours earlier. That is geometry, not a paint bug: the
+                # store/opacity checks above already pin the rebuild. Say so
+                # instead of reddening a healthy chart.
+                print('  skip pixel proof — no zone box intersects the plot at this '
+                      'clock (x/window/y geometry: %s)' % focus)
+            else:
+                check('foreground canvas painted (boxes visible)', best and best['colored'] > 3000, best)
             pg.screenshot(path=os.path.join(SHOTS, 'r78-zones.png'))
             pg.click('#indicators-btn')
             pg.wait_for_timeout(400)

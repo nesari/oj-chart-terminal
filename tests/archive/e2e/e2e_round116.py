@@ -268,9 +268,41 @@ def main():
             check('sweeping across the entry line: NO tag', pg.evaluate(tip_state) in ('none', 'absent'))
 
             print('[7] the floating panel blocks hover (no tags through it)')
-            # The pending behind the panel is a far buy-stop; the demo's random
-            # walk CAN fill it mid-check (rare). Retry the whole section up to
-            # 3 times with a fresh price; record failures only on the last try.
+            # The pending behind the panel is a FAR pending order (>= 21 pts
+            # from the market) so the demo's random walk cannot fill it while
+            # the checks run; it CAN still touch it (rare). Retry the whole
+            # section up to 3 times with a fresh price; record failures only on
+            # the last try.
+            #
+            # ROUND362 (nightly red explained): the fixture used to demand a
+            # BUY stop, i.e. it assumed the market always has >= 21 points of
+            # room above the widget's rows. That is a property of the CURRENT
+            # price view, not of the product: after a vertical pan, a fresh
+            # load or a run at another hour the ask can sit at/above the widget,
+            # every candidate row is then BELOW it, and the section failed on a
+            # healthy chart ("found a price behind the panel" with None — the
+            # exact nightly signature). A SELL stop below the market is the same
+            # product claim — the widget blocks hover over a resting line — so
+            # pick whichever side has room, and carry the geometry in the
+            # failure message.
+            #
+            # A NaN quote/point size (read before the feed's first specSync)
+            # compares false on every row and looked identical; wait for the
+            # condition instead of asserting it.
+            ready = None
+            for _ in range(50):
+                ready = pg.evaluate("""() => {
+                  const T = window.__app.Trade;
+                  const s = T.specSync(window.__sym), q = T.quote(window.__sym);
+                  return { spec: !!s, quote: !!q,
+                           ask: (q && q.ask) || (s && s.ask), bid: (q && q.bid) || (s && s.bid),
+                           pt: s && s.point };
+                }""")
+                if ready and ready['spec'] and ready['quote'] and ready['pt'] and ready['ask'] and ready['bid']:
+                    break
+                pg.wait_for_timeout(200)
+            check('live quote + point size available for the panel probe',
+                  bool(ready and ready['spec'] and ready['quote'] and ready['pt'] and ready['ask'] and ready['bid']), ready)
             panel_fails = []
             for attempt in (1, 2, 3):
                 last = attempt == 3
@@ -289,25 +321,47 @@ def main():
                   const pr = panel.getBoundingClientRect();
                   const lwc = window.__app.TradeOverlay._lwcRect(pane);
                   const s = T.specSync(window.__sym), q = T.quote(window.__sym);
-                  const ask = q.ask || s.ask;
-                  const pt = s.point;
-                  // the TOP-most Y inside the panel whose price is a VALID
-                  // buy-stop (>= 21pts above the ask) - farthest from the
-                  // market, so the walk cannot fill it while the checks run
-                  for (const frac of [0.12, 0.2, 0.35, 0.5, 0.7]) {
-                    const cy = pr.top + pr.height * frac;
-                    const price = pane.series.coordinateToPrice(cy - lwc.top);
-                    if (price > ask + 21 * pt) {
-                      return { price: Number(price.toFixed(5)), cy, panel: { l: pr.left, r: pr.right, t: pr.top, b: pr.bottom } };
-                    }
-                  }
-                  return null;
+                  const ask = (q && q.ask) || (s && s.ask);
+                  const bid = (q && q.bid) || (s && s.bid);
+                  const pt = s && s.point;
+                  const rows = [0.12, 0.2, 0.35, 0.5, 0.7].map((f) => pr.top + pr.height * f);
+                  const px = (cy) => { try { return pane.series.coordinateToPrice(cy - lwc.top); } catch (e) { return null; } };
+                  const geo = {
+                    panel: { l: pr.left, r: pr.right, t: pr.top, b: pr.bottom },
+                    ask, bid, pt,
+                    rows: rows.map((cy) => {
+                      const p = px(cy);
+                      return { cy: Math.round(cy), p: p == null ? null : Number(p.toFixed(5)),
+                               pts: (p != null && isFinite(pt) && pt > 0) ? Math.round((p - ask) / pt) : null };
+                    }),
+                  };
+                  if (!isFinite(ask) || !isFinite(bid) || !isFinite(pt) || pt <= 0) return geo;
+                  // TOP-most row with room on the far side of the market: the
+                  // walk cannot fill it while the checks run
+                  const pick = (ok) => {
+                    for (const cy of rows) { const p = px(cy); if (p != null && ok(p)) return { cy, p }; }
+                    return null;
+                  };
+                  const up = pick((p) => p > ask + 21 * pt);
+                  const hit = up || pick((p) => p < bid - 21 * pt);
+                  if (!hit) return geo;
+                  return Object.assign(geo, {
+                    side: up ? 'buy_stop' : 'sell_stop', orderType: up ? 4 : 5,
+                    price: Number(hit.p.toFixed(5)), cy: hit.cy,
+                  });
                 }""")
-                check7('found a price behind the panel (valid buy-stop)', blocked is not None, blocked)
-                if not blocked:
+                check7('found a resting-order price behind the panel (21 pts from the market)',
+                       blocked.get('price') is not None, blocked)
+                if blocked.get('price') is None:
                     continue
+                if last or attempt == 1:
+                    # the side is data-dependent (whichever half of the widget is
+                    # 21 pts from the market); log it so CI proves both branches
+                    print('  · resting side: %s @ %s (row y=%s, panel %s..%s)' % (
+                        blocked.get('side'), blocked.get('price'), blocked.get('cy'),
+                        round(blocked['panel']['t']), round(blocked['panel']['b'])))
                 pg.evaluate(f"""() => window.__app.Trade.placeOrder({{ symbol: window.__sym,
-                  orderType: 4, volume: 0.02, price: {blocked['price']}, sl: 0, tp: 0,
+                  orderType: {blocked['orderType']}, volume: 0.02, price: {blocked['price']}, sl: 0, tp: 0,
                   deviation: 20, comment: 'r116p' }})""")
                 pg.wait_for_timeout(2400)
                 if pg.evaluate("() => window.__app.Trade.orders.length") != filled + 1:
