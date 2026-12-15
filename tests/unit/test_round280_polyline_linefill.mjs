@@ -22,6 +22,7 @@
 import { compile } from '../../src/core/pine/compile.js';
 import { mathFns, MATH_CONSTS } from '../../src/core/pine/stdlib/math.js';
 import { drawKindOn } from '../../src/core/pine/stdlib/objects.js';
+import { polylineCommands, applyCommands, dashPattern } from '../../src/renderer/js/chart/pine-shape-path.js';
 import { readSource } from './source-utils.mjs';
 
 let pass = 0, fail = 0;
@@ -123,8 +124,66 @@ plot(close)
   ok(/ctx\.fillStyle = fill; ctx\.fill\(\)/.test(polyBody), 'polyline painter fills a closed shape');
   const fillBody = (src.match(/_paintLinefill\(ctx, o\) \{[\s\S]*?\n  \}/) || [''])[0];
   ok(/ctx\.fill\(\)/.test(fillBody), 'linefill painter fills a real quad');
-  ok(/o\.curved[\s\S]{0,400}bezierCurveTo/.test(polyBody), 'curved polylines flatten to bezier segments');
   ok(/line1\.deleted \|\| o\.line2\.deleted/.test(fillBody), 'a deleted constituent line stops the fill');
+  /* ROUND361: the path maths moved to the pure module — the painter must route
+     through it (a re-inlined copy is exactly how the closed-wrap bug survived). */
+  ok(/polylineCommands\(pts, \{ curved: o\.curved, closed: o\.closed \}\)/.test(polyBody),
+    'the polyline painter builds its path from the pure command list');
+  ok(/applyCommands\(ctx, cmds\)/.test(polyBody), 'and applies it for both fill and stroke');
+  ok(/if \(x == null \|\| y == null\) return;/.test(polyBody),
+    'a point with no coordinate drops the shape instead of guessing');
+}
+
+/* ---------- 3b. ROUND361: the path contract itself (pure, no ctx) ---------- */
+{
+  const tri = [[0, 0], [10, 10], [20, 0]];
+
+  const open = polylineCommands(tri, {});
+  ok(open.length === 3 && open[0][0] === 'M' && open[1][0] === 'L' && open[2][0] === 'L',
+    'straight open: M + one L per vertex', JSON.stringify(open));
+  ok(!open.some((c) => c[0] === 'Z'), 'straight open has no Z');
+
+  const closed = polylineCommands(tri, { closed: true });
+  ok(closed[closed.length - 1][0] === 'Z', 'closed straight ends with Z', JSON.stringify(closed));
+  ok(closed.filter((c) => c[0] === 'L').length === 2, 'closing does not duplicate the first point');
+
+  const curveOpen = polylineCommands(tri, { curved: true });
+  ok(curveOpen.length === 3 && curveOpen.filter((c) => c[0] === 'C').length === 2,
+    'curved open: n-1 cubic segments', curveOpen.filter((c) => c[0] === 'C').length);
+  ok(!curveOpen.some((c) => c[0] === 'Z'), 'curved open is not closed');
+  const lastC = curveOpen[curveOpen.length - 1];
+  ok(lastC[5] === tri[2][0] && lastC[6] === tri[2][1], 'the last curve ends ON the last point');
+  ok(curveOpen.every((c) => c.slice(1).every((v) => typeof v === 'number' && isFinite(v))),
+    'no NaN/Infinity in the control points');
+
+  const curveClosed = polylineCommands(tri, { curved: true, closed: true });
+  ok(curveClosed.filter((c) => c[0] === 'C').length === 3,
+    'curved closed: one segment per vertex (the wrap included)',
+    curveClosed.filter((c) => c[0] === 'C').length);
+  ok(curveClosed[curveClosed.length - 1][0] === 'Z', 'curved closed ends with Z');
+  const wrap = curveClosed[curveClosed.length - 2];
+  ok(wrap[5] === tri[0][0] && wrap[6] === tri[0][1],
+    'the wrap segment lands back on the FIRST point (a fill that leaks means it did not)',
+    [wrap[5], wrap[6]]);
+
+  ok(polylineCommands([[1, 2]], {}).length === 0 && polylineCommands([], {}).length === 0
+    && polylineCommands(null, {}).length === 0, 'fewer than two points -> nothing to draw');
+
+  /* applyCommands must translate every command, once, into real canvas calls */
+  const seen = { move: 0, line: 0, bez: 0, close: 0, begin: 0 };
+  const ctx = {
+    beginPath: () => { seen.begin++; },
+    moveTo: () => { seen.move++; },
+    lineTo: () => { seen.line++; },
+    bezierCurveTo: () => { seen.bez++; },
+    closePath: () => { seen.close++; },
+  };
+  applyCommands(ctx, curveClosed);
+  ok(seen.begin === 1 && seen.move === 1 && seen.bez === 3 && seen.close === 1 && seen.line === 0,
+    'applyCommands emits exactly the planned calls', seen);
+
+  ok(JSON.stringify(dashPattern('dashed')) === '[6,4]' && JSON.stringify(dashPattern('dotted')) === '[2,3]'
+    && dashPattern('solid').length === 0, 'line styles map to dash patterns');
 }
 
 /* ---------- 4. ROUND280: the new Style-tab master toggles ---------- */

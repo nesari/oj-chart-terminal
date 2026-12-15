@@ -25,6 +25,7 @@ import { Manager } from './manager.js';
 import { sessionRegionEnds } from '../../../core/session-math.js';
 import { arrowHeight, magRange } from '../../../core/pine/arrow.js';
 import { drawKindOn } from '../../../core/pine/stdlib/objects.js';
+import { dashPattern, polylineCommands, applyCommands } from './pine-shape-path.js';
 
 const LWC = window.LightweightCharts;
 try { Log.info('chart', 'pine-render-adapter ROUND136 gap-fix build loaded'); } catch (e) {}
@@ -1670,7 +1671,7 @@ class PineRenderAdapter {
     const col = this._stylePx(o, 'color') || '#2962ff';
     ctx.strokeStyle = col; ctx.fillStyle = col;
     ctx.lineWidth = Math.max(1, o.width || 1);
-    ctx.setLineDash(o.style === 'dashed' ? [6, 4] : o.style === 'dotted' ? [2, 3] : []);
+    ctx.setLineDash(dashPattern(o.style));
     ctx.beginPath(); ctx.moveTo(e.a[0], e.a[1]); ctx.lineTo(e.b[0], e.b[1]); ctx.stroke();
     ctx.setLineDash([]);
     // arrow heads (line.style_arrow_left / right / both)
@@ -1703,37 +1704,29 @@ class PineRenderAdapter {
   }
 
   /* polyline: straight segments or a smooth (Catmull-Rom -> bezier) curve,
-     optional closing segment and fill. */
+     optional closing segment and fill. ROUND361: the path maths moved to
+     pine-shape-path.js (pure, unit-gated — a closed curve that forgets its
+     wrap or its closePath() is invisible in a screenshot once it is filled);
+     this painter only maps prices to screen and applies the commands. */
   _paintPolyline(ctx, o) {
     const pts = [];
     for (const p of o.points) {
       const x = this._xOf(this._objMs(o, p.x)), y = this._yOf(p.y);
-      if (x == null || y == null) return; // an off-range point: skip the whole shape rather than distort it
+      /* A point with no coordinate (its time sits outside the chart's logical
+         range) drops the shape instead of bending it through a guessed spot.
+         Price off the visible SCALE is not this case: LWC still returns a
+         coordinate there, so the shape clips at the canvas edge like TV. */
+      if (x == null || y == null) return;
       pts.push([x, y]);
     }
-    if (pts.length < 2) return;
-    const path = () => {
-      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
-      const n = pts.length;
-      if (!o.curved) {
-        for (let i = 1; i < n; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-      } else {
-        const cnt = o.closed ? n : n - 1;
-        for (let i = 0; i < cnt; i++) {
-          const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-          const q0 = (o.closed || i > 0) ? p0 : p1, q3 = (o.closed || i < n - 2) ? p3 : p2;
-          ctx.bezierCurveTo(p1[0] + (p2[0] - q0[0]) / 6, p1[1] + (p2[1] - q0[1]) / 6,
-            p2[0] - (q3[0] - p1[0]) / 6, p2[1] - (q3[1] - p1[1]) / 6, p2[0], p2[1]);
-        }
-      }
-      if (o.closed) ctx.closePath();
-    };
+    const cmds = polylineCommands(pts, { curved: o.curved, closed: o.closed });
+    if (!cmds.length) return;
     const fill = this._stylePx(o, 'fill_color');
-    if (fill && fill !== 'rgba(0,0,0,0)') { path(); ctx.fillStyle = fill; ctx.fill(); }
+    if (fill && fill !== 'rgba(0,0,0,0)') { applyCommands(ctx, cmds); ctx.fillStyle = fill; ctx.fill(); }
     const col = this._stylePx(o, 'line_color') || '#2962ff';
     ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, o.line_width || 1);
-    ctx.setLineDash(o.line_style === 'dashed' ? [6, 4] : o.line_style === 'dotted' ? [2, 3] : []);
-    path(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.setLineDash(dashPattern(o.line_style));
+    applyCommands(ctx, cmds); ctx.stroke(); ctx.setLineDash([]);
   }
 
   /* ROUND141: shape-type label styles (xcross, cross, flag, square, diamond,

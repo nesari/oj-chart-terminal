@@ -277,6 +277,109 @@ TOPSTRIP_JS = """() => {
   return n;
 }"""
 
+# ---------------------------------------------------------------- ROUND361 --
+# polyline + linefill live paint (roadmap E, the last uncovered layer).
+# A closed curved polyline (red stroke, 60% purple fill) sits just above a
+# linefill (green, 20% transparent) between two orange script lines, on the
+# last ~14 bars. Both shapes hug `close` (within 0.35%), so they stay inside
+# the visible pane at every zoom the test reaches.
+OBJ_SRC = '''//@version=5
+indicator("E2E361", overlay=true)
+if barstate.islast
+    p1 = chart.point.from_index(bar_index - 14, close * 1.0006)
+    p2 = chart.point.from_index(bar_index - 10, close * 1.0018)
+    p3 = chart.point.from_index(bar_index - 6, close * 1.0004)
+    polyline.new(array.from(p1, p2, p3), curved = true, closed = true, line_color = color.new(color.red, 0), fill_color = color.new(color.purple, 60), line_width = 2)
+    a = line.new(bar_index - 14, close * 0.9984, bar_index - 6, close * 0.9984, color = color.new(color.orange, 0))
+    b = line.new(bar_index - 14, close * 0.9968, bar_index - 6, close * 0.9968, color = color.new(color.orange, 0))
+    linefill.new(a, b, color.new(color.green, 20))
+'''
+
+OBJ_ADD_JS = """async (src) => {
+  const A = window.__app;
+  const pane = A.App.panes[0];
+  /* start from an empty overlay: the Supertrend above paints green/red lines
+     of its own and would make a colour census ambiguous */
+  for (const inst of [...pane.pineScripts]) A.PineUI.remove(pane, inst.id);
+  const rec = A.PineScriptsStore.create('E2E361', src);
+  const inst = A.PineUI.add(pane, rec.id);
+  await A.PineUI.rebuild(pane, inst);
+  return inst.id;
+}"""
+
+OBJ_CENSUS_JS = """(instId) => {
+  const A = window.__app;
+  const pane = A.App.panes[0];
+  const pc = pane._pineCanvases;
+  if (!pc || !pc.fg || !pc.fg.width) return { n: {}, clus: {}, any: 0 };
+  const W = pc.fg.width, H = pc.fg.height;
+  const d = pc.fg.getContext('2d').getImageData(0, 0, W, H).data;
+  /* Engine palette (types.js NAMED_COLORS): red #f23645, purple #9c27b0,
+     green #4caf50, orange #ff9800. A fill keeps its stroke's rgb and only
+     changes alpha, so every layer has its own channel signature: one layer's
+     ink can never stand in for another's. */
+  const n = { red: 0, purple: 0, green: 0, orange: 0, any: 0 };
+  const rows = { red: new Set(), purple: new Set(), green: new Set(), orange: new Set() };
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 8) continue;
+    n.any++;
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const y = ((i / 4) / W) | 0;
+    if (r > 200 && g < 120 && b < 120) { n.red++; rows.red.add(y); }
+    else if (r > 120 && b > 140 && g < 90) { n.purple++; rows.purple.add(y); }
+    else if (g > 140 && r < 120 && b < 120) { n.green++; rows.green.add(y); }
+    /* orange lines can sit ON the green band at their AA edge; the blend
+       (r165,g163,b40) must still count, so this family is deliberately wide
+       where no other layer of this script can reach (red g<120, green r<120,
+       purple b>140 are all excluded). */
+    else if (r > 150 && g > 110 && b < 70) { n.orange++; rows.orange.add(y); }
+  }
+  /* contiguous row bands (a stroke is 1-3 rows). The two constituent lines
+     must show up as exactly two; the band's edges must MEET them. Measured
+     from pixels rather than from prices, so the check holds at any zoom. */
+  const clus = (s) => {
+    const ys = [...s].sort((a, b) => a - b), out = [];
+    for (const y of ys) {
+      const last = out[out.length - 1];
+      if (last && y - last[1] <= 3) last[1] = y; else out.push([y, y]);
+    }
+    return out;
+  };
+  const c = { n, any: n.any, cw: W, ch: H,
+              orange: clus(rows.orange), green: clus(rows.green),
+              red: clus(rows.red), purple: clus(rows.purple) };
+  const st = A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === instId);
+  c.polys = st && st.rt ? st.rt.store.polyline.size : -1;
+  c.fills = st && st.rt ? st.rt.store.linefill.size : -1;
+  c.status = st ? st.status : 'no-st';
+  c.errors = (st && st.errors) || [];
+  return c;
+}"""
+
+# the REAL Style-tab path: the checkbox row is found by its label text
+OBJ_TOGGLE_JS = """({ label, key, on }) => {
+  const A = window.__app;
+  const pane = A.App.panes[0];
+  const inst = pane.pineScripts[pane.pineScripts.length - 1];
+  A.PineUI.openSettingsDialog(pane, inst);
+  document.querySelector('.pine-tab[data-tab="style"]').click();
+  const rows = [...document.querySelectorAll('.pine-inp.pine-check')];
+  const row = rows.find((r) => ((r.querySelector('span') || {}).textContent || '').trim() === label);
+  if (!row) return { err: 'no row', rows: rows.map((r) => (r.querySelector('span') || {}).textContent) };
+  const inp = row.querySelector('input');
+  inp.checked = on;
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+  document.querySelector('.ist-ok').click();
+  return { ok: true, saved: (inst.style && inst.style.objects) ? inst.style.objects[key] : 'none' };
+}"""
+
+OBJ_REMOVE_JS = """(instId) => {
+  const A = window.__app;
+  const pane = A.App.panes[0];
+  A.PineUI.remove(pane, instId);
+  return pane.pineScripts.length;
+}"""
+
 def main():
     threading.Thread(target=serve_http, daemon=True).start()
     env = dict(os.environ, MT5_WS_PORT=str(PORT_WS))
@@ -385,6 +488,92 @@ def main():
             check('mtf output remapped to chart length', mt.get('plotLen') == mt.get('n'), mt)
             check('mtf plot steps per bucket (not per bar)', mt.get('changes', 999999) < mt.get('n', 0) / 10, mt)
             check('mtf paints on canvas', mt.get('px', 0) > 5000, mt)
+
+            # ---------------- ROUND361: polyline + linefill, live ----------------
+            # Roadmap E's last uncovered layer. The painters existed since
+            # ROUND136/141 and the Style toggles since ROUND280, but no gate
+            # ever proved that a script's shape reaches the canvas, that each
+            # master toggle hides ITS layer only, or that removing the script
+            # takes the ink with it. Colour families are separated by channel
+            # balance, so "the fill is there" cannot be satisfied by the stroke.
+            print('  -- polyline/linefill: paint, per-layer toggles, removal --')
+            obj_id = page.evaluate(OBJ_ADD_JS, OBJ_SRC)
+
+            def obj_poll(want, budget=20):
+                last = None
+                t_end = time.time() + budget
+                while time.time() < t_end:
+                    page.evaluate("() => { if (window.__app.Manager.markChartActivity) window.__app.Manager.markChartActivity(); }")
+                    last = page.evaluate(OBJ_CENSUS_JS, obj_id)
+                    if want(last):
+                        return last
+                    page.wait_for_timeout(250)
+                return last
+
+            c = obj_poll(lambda v: v.get('n', {}).get('red', 0) > 100 and v.get('n', {}).get('green', 0) > 300
+                         and v.get('n', {}).get('purple', 0) > 300 and len(v.get('orange') or []) == 2)
+            ink = c.get('n') or {}
+            check('the script builds a polyline and a linefill',
+                  c.get('polys', 0) >= 1 and c.get('fills', 0) >= 1,
+                  {'polys': c.get('polys'), 'fills': c.get('fills')})
+            check('the script runs clean (no engine errors)',
+                  c.get('status') == 'ok' and not c.get('errors'), c.get('errors'))
+            check('the polyline strokes on the canvas (red ink)',
+                  ink.get('red', 0) > 200, ink)
+            check('its closed fill covers the inside (purple ink, not the stroke)',
+                  ink.get('purple', 0) > 400, ink)
+            check('the linefill paints a band (green ink)', ink.get('green', 0) > 400, ink)
+
+            orange = c.get('orange') or []
+            check('both constituent lines are painted (two orange strokes)',
+                  len(orange) == 2 and orange[1][0] - orange[0][1] > 10, orange)
+
+            gcl = (c.get('green') or [[-1, -1]])[0]
+            check('the band fills exactly between its two lines (rows measured, not assumed)',
+                  len(orange) == 2 and len(c.get('green') or []) == 1
+                  and abs(gcl[0] - orange[0][1]) <= 3 and abs(gcl[1] - orange[1][0]) <= 3,
+                  {'band': gcl, 'lines': orange})
+
+            rcl = (c.get('red') or [[-1, -1]])[0]
+            pcl = (c.get('purple') or [[-1, -1]])[0]
+            check('the polyline fill stays inside its own stroke (a closed shape, no leak)',
+                  rcl[0] >= 0 and pcl[0] >= 0 and rcl[0] <= pcl[0] and pcl[1] <= rcl[1],
+                  {'stroke': rcl, 'fill': pcl})
+
+            tog = page.evaluate(OBJ_TOGGLE_JS, {'label': 'Polylines', 'key': 'polylines', 'on': False})
+            c_off = obj_poll(lambda v: v.get('n', {}).get('red', 0) == 0 and v.get('n', {}).get('purple', 0) == 0
+                             and v.get('n', {}).get('green', 0) > 300)
+            off = c_off.get('n') or {}
+            check('unchecking Polylines hides the polyline AND its fill',
+                  off.get('red', -1) == 0 and off.get('purple', -1) == 0, off)
+            check('...while the linefill layer keeps painting', off.get('green', 0) > 300, off)
+            check('the toggle persisted as objects.polylines = false',
+                  tog.get('ok') is True and tog.get('saved') is False, tog)
+
+            page.evaluate(OBJ_TOGGLE_JS, {'label': 'Polylines', 'key': 'polylines', 'on': True})
+            c_on = obj_poll(lambda v: v.get('n', {}).get('red', 0) > 100 and v.get('n', {}).get('purple', 0) > 100)
+            on = c_on.get('n') or {}
+            check('re-checking Polylines brings both back',
+                  on.get('red', 0) > 100 and on.get('purple', 0) > 100, on)
+
+            tog2 = page.evaluate(OBJ_TOGGLE_JS, {'label': 'Line fills', 'key': 'linefills', 'on': False})
+            c_nf = obj_poll(lambda v: v.get('n', {}).get('green', 0) == 0 and v.get('n', {}).get('red', 0) > 100)
+            nf = c_nf.get('n') or {}
+            check('unchecking Line fills removes only the band (green gone, polyline kept)',
+                  nf.get('green', -1) == 0 and nf.get('red', 0) > 100, nf)
+            check('the toggle persisted as objects.linefills = false',
+                  tog2.get('ok') is True and tog2.get('saved') is False, tog2)
+
+            page.evaluate(OBJ_TOGGLE_JS, {'label': 'Line fills', 'key': 'linefills', 'on': True})
+            c_bf = obj_poll(lambda v: v.get('n', {}).get('green', 0) > 300)
+            check('re-checking Line fills repaints the band', (c_bf.get('n') or {}).get('green', 0) > 300,
+                  c_bf.get('n'))
+
+            left = page.evaluate(OBJ_REMOVE_JS, obj_id)
+            c_gone = obj_poll(lambda v: v.get('any', 0) == 0, 15)
+            check('removing the script leaves no orphan ink', c_gone.get('any', 0) == 0 and left == 0,
+                  {'left': left, 'ink': c_gone.get('any')})
+
             check('zero page errors', len(errors) == 0, errors[:3])
             browser.close()
     finally:
