@@ -44,6 +44,12 @@ CORRECTNESS RULES (data integrity comes before hit rate)
 4. Every serve is wrapped: on ANY internal error the request falls back to
    the untouched raw path, so the cache can only make things faster, never
    wrong-or-empty. The demo provider does not use this module at all.
+5. ROUND363: rule 2 holds only if the RAW answer covers the whole window, and
+   MT5 does not promise that (a freshly started terminal answers a wide
+   copy_rates_range with just the part it already has). So every merge is
+   CHECKED: a hole the source can still fill is filled in the same serve, and
+   one it cannot fill is remembered as a market closure for a few hours. A
+   partial answer can no longer freeze a gap into the entry.
 
 RELATIONSHIP WITH THE METATRADER TERMINAL'S OWN CACHE
 -----------------------------------------------------
@@ -91,6 +97,13 @@ FLUSH_TOUCH_EVERY = 3600                # persist last_open at most hourly
 DEFAULT_TTL_DAYS = 30
 DEFAULT_SIZE_CAP_MB = 2048
 _MAX_SLICES = 480                       # tick backfill slice cap per request
+
+# ROUND363 hole healing (user report: XAUUSD M5 "candles from 9 Dec missing,
+# gap until 15 Dec", while the terminal's own chart was complete).
+HOLE_STEPS = 2                          # a hole is wider than this many bar steps
+PROBE_TTL = 3600                        # re-ask the source for an empty window after this
+PROBE_CAP = 600                         # remembered closures per entry (header)
+PROBE_BUDGET = 8                        # source calls spent on hole healing per serve
 
 
 def _env_int(name, default):
@@ -375,6 +388,84 @@ class ChartCache:
             sec = TF_SEC[self.agg_tf[tf][0]]
         return BACKFILL_CAP_BARS * sec
 
+    # ---------------- hole healing (ROUND363) ----------------
+
+    def _holes(self, tf, bars, since):
+        """(a, b) time pairs where `bars` jumps more than HOLE_STEPS bar steps.
+
+        In the bar list a MARKET CLOSURE (daily break, weekend, holiday) and a
+        source that answered only part of a window look exactly the same, so
+        the only way to tell them apart is to ask the source for the missing
+        window again (see _heal). `since` bounds the scan to the window that is
+        actually being served."""
+        sec = self._sec(tf)
+        if not sec or len(bars) < 2:
+            return []
+        out = []
+        for a, b in zip(bars, bars[1:]):
+            if a['time'] < since:
+                continue
+            if b['time'] - a['time'] > sec * HOLE_STEPS:
+                out.append((a['time'], b['time']))
+        return out
+
+    def _probed(self, hdr):
+        """Closures already confirmed empty by the source, still inside the TTL
+        (an expired one is asked for again — history can arrive late)."""
+        now = time.time()
+        keep = {}
+        for item in (hdr.get('probed') or []):
+            try:
+                t, ts = int(item[0]), float(item[1])
+            except Exception:
+                continue
+            if now - ts < PROBE_TTL:
+                keep[t] = ts
+        return keep
+
+    def _heal(self, broker, sym, tf, ent, since):
+        """ROUND363: a merge must never freeze a hole.
+
+        `bars` is scanned for holes inside the served window (newest first, at
+        most PROBE_BUDGET source calls per serve). Bars that come back for a
+        hole are inserted; a window that stays empty is remembered in the
+        header as a closure for PROBE_TTL, so a weekend costs ONE call per
+        entry per hour instead of one call per chart open.
+
+        Tick timeframes are deliberately skipped: their tail path already
+        restarts the era on any gap it cannot backfill (rule 3), and a
+        tick-built series legitimately contains tick-less seconds — probing
+        those would spend a tick walk per hole for nothing."""
+        bars = ent['bars']
+        if not bars or tf in self.tick_span or not self._sec(tf):
+            return False
+        hdr = ent['hdr']
+        probed = self._probed(hdr)
+        grew = False
+        for _ in range(PROBE_BUDGET):
+            holes = [h for h in self._holes(tf, bars, since) if h[0] not in probed]
+            if not holes:
+                break
+            a, b = holes[-1]            # newest first: a partial answer is recent
+            try:
+                got = broker.fetch_range(sym, tf, a, b) or []
+            except Exception:
+                traceback.print_exc()
+                got = []
+            got = dedupe_sort([x for x in got if a < x['time'] < b])
+            if not got:
+                probed[a] = time.time()
+                continue
+            bars = dedupe_sort(bars + got)
+            ent['bars'] = bars
+            ent['dirty'] = True
+            grew = True
+        marker = [[t, int(ts)] for t, ts in sorted(probed.items(), key=lambda kv: kv[1])[-PROBE_CAP:]]
+        if marker != (hdr.get('probed') or []):
+            hdr['probed'] = marker
+            ent['dirty'] = True
+        return grew
+
     # ---------------- serve ----------------
 
     def serve_bars(self, broker, sym, tf, cnt, to=None):
@@ -421,6 +512,9 @@ class ChartCache:
                            # is proven by the extension path instead.
                            'head_done': False, 'last_flush': 0.0}}
             self._hot_put(key, ent)
+            # ROUND363: even a cold build is hole-checked before it is stored
+            # (a terminal mid-sync can hand back a page with an internal gap).
+            self._heal(broker, sym, tf, ent, ent['bars'][-cnt:][0]['time'])
             try:
                 self._save(key, ent, force=True)
             except Exception:
@@ -442,6 +536,20 @@ class ChartCache:
         # now+1: the FORMING bucket (open time == bucket_start(now)) must be
         # part of the rebuild — it is the one bar that changes until close
         fresh = dedupe_sort([b for b in fresh if b['time'] >= rebuild])
+        if fresh and tf not in self.tick_span and fresh[0]['time'] - rebuild > sec * HOLE_STEPS:
+            # ROUND363: the source answered only the tail of the window (a
+            # terminal that just started returns the current session and
+            # nothing before it). Ask for the missing stretch in ONE extra
+            # call before merging — merging as-is is what froze the hole.
+            head = fresh[0]['time']
+            try:
+                back = broker.fetch_range(sym, tf, rebuild, head) or []
+            except Exception:
+                traceback.print_exc()
+                back = []
+            back = [b for b in back if rebuild <= b['time'] < head]
+            if back:
+                fresh = dedupe_sort(back + fresh)
         if fresh:
             if new_era:
                 bars = fresh
@@ -459,6 +567,11 @@ class ChartCache:
         # 3x window span guarantees enough unless the archive ends there
         if len(bars) < cnt and not hdr.get('head_done'):
             self._extend_head(broker, key, sym, tf, ent, cnt - len(bars))
+            bars = ent['bars']
+        if bars:
+            # ROUND363: verify exactly the window about to be served — this is
+            # also what repairs entries poisoned by an older build.
+            self._heal(broker, sym, tf, ent, bars[-cnt:][0]['time'])
             bars = ent['bars']
         try:
             self._save(key, ent)
@@ -488,6 +601,11 @@ class ChartCache:
             # extend the span downwards (window ends at the current oldest
             # bar -> contiguity kept); short/dry fetch = archive start
             self._extend_head(broker, key, sym, tf, ent, cnt - len(below))
+            bars = ent['bars']
+            below = [b for b in bars if b['time'] < to]
+        if below:
+            # ROUND363: same guarantee on the paged path
+            self._heal(broker, sym, tf, ent, below[-cnt:][0]['time'])
             bars = ent['bars']
             below = [b for b in bars if b['time'] < to]
         try:
