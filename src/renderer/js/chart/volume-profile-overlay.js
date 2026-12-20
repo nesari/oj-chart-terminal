@@ -28,6 +28,7 @@
 import { U } from '../core/util.js';
 import { App } from '../../../core/state.js';
 import { Log } from '../../../core/logger.js';
+import { displayBars } from './style-kinds.js';
 import {
   rows, poc, cacheKey, rangeFor, VA_DEFAULT, BINS_DEFAULT,
 } from './volume-profile.js';
@@ -82,7 +83,11 @@ const VolumeProfileOverlay = {
 
   /** The bar range and the settings for the current pane. */
   plan(pane) {
-    if (!this.cfg || !this.cfg.on || !pane || !pane.bars || pane.bars.length < 3) return null;
+    /* ROUND364: VISIBLE mode feeds the time scale's logical indices into this
+       list — on non-time styles those indices address the synthetic units on
+       screen, not the real time bars. */
+    const bars = (pane && displayBars(pane)) || [];
+    if (!this.cfg || !this.cfg.on || !pane || bars.length < 3) return null;
     let from = null, to = null;
     if (this.cfg.mode === 'visible') {
       try {
@@ -90,7 +95,7 @@ const VolumeProfileOverlay = {
         if (lr) { from = lr.from; to = lr.to; }
       } catch (e) { /* fall through: no range -> no visible profile */ }
     }
-    const range = rangeFor(this.cfg.mode, pane.bars, {
+    const range = rangeFor(this.cfg.mode, bars, {
       from, to,
       serverOffSec: (App.feed && App.feed.serverOffSec) || 0,
     });
@@ -107,7 +112,7 @@ const VolumeProfileOverlay = {
     if (!plan) return null;
     const hit = this._cache.get(plan.key);
     if (hit) return hit;
-    const prof = rows(pane.bars, plan.range.i0, plan.range.i1, {
+    const prof = rows(displayBars(pane), plan.range.i0, plan.range.i1, {
       bins: this.cfg.bins,
     });
     if (!prof) return null;

@@ -26,10 +26,11 @@ import { DataWindow } from '../../panels/datawindow.js';
 import { ObjectTree } from '../../panels/objects.js';
 import { Replay } from '../../panels/replay.js';
 import { Manager, LWC } from './shared.js';
-import { chartOptions, makeSeries, sanitizeBars, seriesWriteOk, setPaneData, styleColors, transformData } from './data.js';
+import { chartOptions, makeSeries, sanitizeBars, seriesWriteOk, setPaneData, styleColors, transformData, tickUpdate } from './data.js';
 import { bucketStartFor, loadBars, serverOff } from './history.js';
 import { applySeriesFormat, setPLine, updateLegend, updateLegendTitle, updateSpreadChip, updateSymChip, updateWatermark } from './layout.js';
 import { createPane } from './pane.js';
+import { isNonTime, resetStyleState } from '../style-kinds.js';
 
   const lastTickAt = {}; // symbol -> epoch of the latest tick (provider time base)
   const tickBA = {};     // symbol -> { bid, ask } of the latest tick (when provided)
@@ -108,6 +109,7 @@ import { createPane } from './pane.js';
         if (bt - last.time <= snap) bt2 = last.time;
       }
       let changed = null;
+      let isNewBar = false;
       if (bt2 > last.time) {
         // huge gap -> the series went stale (long disconnect, clock drift,
         // market reopen): quietly refresh from the provider, viewport kept
@@ -131,14 +133,16 @@ import { createPane } from './pane.js';
         } else {
           const nb = { time: bt2, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, volume: volume || 1 };
           pane.bars.push(nb);
+          isNewBar = true;
           /* ROUND128 BUGFIX (the "history marks on the WRONG candle" report,
              part 2): barTimes only rebuilt on full loads, so the live tail
              appended rows to pane.bars / the series WITHOUT extending
              barTimes — the axis lagged N bars behind and every deal that
              happened after the last reload (open AND close) binary-searched
              to the STALE last candle. Keep the 1:1 axis in step with the
-             series rows here (renko rebuilds via setPaneData above). */
-          if (pane.style !== 'renko' && Array.isArray(pane.barTimes)) pane.barTimes.push(nb.time);
+             series rows here (non-time styles rebuild the synthetic axis in
+             setPaneData below and must never get a real-time stamp appended). */
+          if (!isNonTime(pane.style) && Array.isArray(pane.barTimes)) pane.barTimes.push(nb.time);
           changed = nb;
         }
       } else if (bt2 === last.time || last.time - bt2 <= tf.sec) {
@@ -151,16 +155,10 @@ import { createPane } from './pane.js';
         changed = last;
       }
       if (changed) {
-        if (pane.style === 'renko') {
-          setPaneData(pane, pane.bars);
-        } else {
-          /* ROUND145: gated single-row write — a poisoned forming bar used
-             to throw inside LWC on every tick (caught, but context-free) */
-          const urow = transformData(pane.style, [changed])[0];
-          if (seriesWriteOk(pane, 'tick-update', [urow])) {
-            try { pane.series.update(urow); } catch (e) {}
-          }
-        }
+        /* ROUND364: one tick path per style family (data.js): non-time styles
+           rebuild the synthetic unit series, derived styles update the forming
+           row from their cached window state, plain styles update one row. */
+        tickUpdate(pane, changed, isNewBar);
         Manager.tickIndicators(pane); // round 27: throttled last-bar refresh (stub until indicators-ui loads)
         Manager.tickPine(pane); // ROUND 74: Pine forming-bar rollback + re-run (throttled inside)
       }
@@ -425,8 +423,9 @@ import { createPane } from './pane.js';
        pane is honestly empty until the new history lands. */
     try { if (PineUI) PineUI.dropPane(pane); } catch (e) { try { Log.debug('chart', 'pine drop on symbol switch failed', e); } catch (e2) {} }
     try { if (typeof pane.series.setData === 'function') pane.series.setData([]); } catch (e) {}
+    try { if (pane._hlcLow) pane._hlcLow.setData([]); } catch (e) {}
     pane.bars = []; pane.barTimes = [];
-    pane._renkoSize = null;
+    resetStyleState(pane);
     /* round 29: the truth state belongs to ONE (symbol, tf, source) triple —
        a new symbol is a new history source and starts unjudged */
     pane._histStrike = 0; pane._histMismatch = null; pane._histPoisonedAt = 0;
@@ -475,8 +474,9 @@ import { createPane } from './pane.js';
        nothing can paint against a mismatched (bars vs series) state. */
     try { if (PineUI) PineUI.dropPane(pane); } catch (e) { try { Log.debug('chart', 'pine drop on tf switch failed', e); } catch (e2) {} }
     try { if (typeof pane.series.setData === 'function') pane.series.setData([]); } catch (e) {}
+    try { if (pane._hlcLow) pane._hlcLow.setData([]); } catch (e) {}
     pane.bars = []; pane.barTimes = [];
-    pane._renkoSize = null;
+    resetStyleState(pane);
     pane._histStrike = 0; pane._histMismatch = null; pane._histPoisonedAt = 0; // round 29: new source
     Manager.updateHistWarn(pane);
     resetPriceZoom(pane); // BUG-E/R25: same rule as the symbol switch
@@ -602,7 +602,7 @@ import { createPane } from './pane.js';
     if (!pane || !App.STYLES.some((s) => s.id === style)) return;
     if (pane.style === style) { refreshStyleUI(pane); return; }
     pane.style = style;
-    pane._renkoSize = null;
+    resetStyleState(pane);
     resetPriceZoom(pane); // BUG-E/R25: renko/heikin windows don't transfer either
     /* ROUND337: the HLC style owns a SECOND series. Removing only the main one left
        the low line attached to a chart whose style no longer has it — a ghost line
@@ -615,6 +615,7 @@ import { createPane } from './pane.js';
     pane._plines = {}; pane._bidLine = null; pane._askLine = null; // old lines died with the old series
     setPaneData(pane, pane.bars);
     pane._shown = pane.bars.length;
+    if (Manager.realignCompares) { try { Manager.realignCompares(pane); } catch (e) {} }
     Manager.applyPriceLines(pane);
     updateLegendTitle(pane);
     persistStyles();

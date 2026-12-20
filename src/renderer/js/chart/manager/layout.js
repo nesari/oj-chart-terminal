@@ -26,7 +26,8 @@ import { DataWindow } from '../../panels/datawindow.js';
 import { ObjectTree } from '../../panels/objects.js';
 import { Replay } from '../../panels/replay.js';
 import { Manager, LWC } from './shared.js';
-import { seriesOptions, setPaneData, styleName } from './data.js';
+import { seriesOptions, setPaneData, styleColors, styleName } from './data.js';
+import { displayBars } from '../style-kinds.js';
 import { PV_H, lastTickAt, onTick, tickBA, updateCountdown } from './render.js';
 import { serverOff } from './history.js';
 import { marketChipState } from '../../../../core/market-chip.js';
@@ -85,6 +86,14 @@ import { marketChipState } from '../../../../core/market-chip.js';
       pane.series.applyOptions({ upColor: so.upColor, downColor: so.downColor });
     } else if (style === 'hollow' && pane.bars && pane.bars.length) {
       setPaneData(pane, pane.bars); // hollow colors are baked into the data
+    } else if (style === 'vcandles' && pane.bars && pane.bars.length) {
+      setPaneData(pane, pane.bars); // volume candles bake their per-bar colors
+    } else if (style === 'hlc' && pane.bars && pane.bars.length) {
+      /* ROUND364: the fill colours and both line colours follow the Symbol colors. */
+      const c = styleColors();
+      try { pane.series.applyOptions({ color: c.up }); } catch (e) {}
+      try { if (pane._hlcLow) pane._hlcLow.applyOptions({ color: c.down }); } catch (e) {}
+      setPaneData(pane, pane.bars);
     }
   };
 
@@ -165,12 +174,16 @@ import { marketChipState } from '../../../../core/market-chip.js';
     } catch (e) {}
     let b = null;
     let hoverIdx = null;
+    /* ROUND364: non-time styles draw synthetic unit bars on the same axis
+       (pane._ntBars + pane.barTimes); index the DRAWN rows, never pane.bars. */
+    const arr = displayBars(pane);
     if (hoverTime != null && pane.barTimes.length) {
-      const i = U.nearestIndex(pane.barTimes, hoverTime);
-      b = pane.bars[i];
+      const i = Math.max(0, Math.min(U.nearestIndex(pane.barTimes, hoverTime), arr.length - 1));
+      b = arr[i];
       hoverIdx = i;
+      if (!arr.length) hoverIdx = null;
     }
-    if (!b) b = pane.bars[pane.bars.length - 1];
+    if (!b) b = arr[arr.length - 1];
     if (!b) { pane.els.lgOhlc.innerHTML = ''; return; }
     const S = Settings ? Settings.conf : {};
     const f = (v) => U.fmtPrice(v, pane.digits);

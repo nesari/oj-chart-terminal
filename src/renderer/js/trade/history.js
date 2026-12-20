@@ -42,6 +42,7 @@ import { TradeRoute } from './route.js';
 import { TZ } from '../../../core/timezone.js';
 import { Manager } from '../chart/manager.js';
 import { Log } from '../../../core/logger.js';
+import { isNonTime } from '../chart/style-kinds.js';
 
 const K_ON = 'mt5_th_on';
 const REAPPLY_MS = 2000;    // re-apply cadence (attach prims on new panes etc.)
@@ -82,7 +83,7 @@ function timeAxis(pane) {
      — for every style except renko the mapping is 1:1, so the newer array
      IS the series' true row times. barTimes stays the axis for renko. */
   if (Array.isArray(pane.bars) && Array.isArray(pane.barTimes) &&
-      pane.style !== 'renko' && pane.bars.length > pane.barTimes.length) {
+      !isNonTime(pane.style) && pane.bars.length > pane.barTimes.length) {
     return pane.bars.map((b) => b.time);
   }
   return pane.barTimes;

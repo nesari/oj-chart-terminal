@@ -20,6 +20,7 @@ import { tfSeconds } from '../../../../core/pine/stdlib/request.js';
 import { PineRenderAdapter } from '../pine-render-adapter.js';
 import { PineScriptsStore } from '../../panels/pine-scripts-store.js';
 import { LWC, RT } from './shared.js';
+import { displayBars } from '../style-kinds.js'; /* ROUND364: drawn-axis bars */
 import { add, onTickPane, rebuild, recomputePine, remove, runFull, toggleVisible, updateRowValues } from './panel.js';
 import { ensureM1Cache, state } from './data.js';
 import { openSettingsDialog } from './templates.js';
@@ -294,7 +295,7 @@ const PineUI = {
     const st = state(pane, instId);
     if (!st || !st.rt || !st.rt.broker) return null;
     const b = st.rt.broker;
-    const bars = pane.bars || [];
+    const bars = displayBars(pane);
     const t = (i) => (bars[i] && bars[i].time != null ? bars[i].time : null);
     /* ROUND175: header context — backtest span + capital/currency, like the
        TV tester toolbar (date range + capital picker readout). */
@@ -394,7 +395,7 @@ const PineUI = {
     if (!stratMarksOn) return [];
     const out = [];
     try {
-      const bars = (pane && pane.bars) || [];
+      const bars = (pane && displayBars(pane)) || [];
       if (!bars.length) return out;
       const timeOf = (i) => (typeof i === 'number' && bars[i] && bars[i].time != null) ? bars[i].time : null;
       const map = RT.get(pane);
@@ -417,7 +418,7 @@ const PineUI = {
     const out = [];
     try {
       for (const [pane, map] of RT) {
-        const bars = (pane && pane.bars) || [];
+        const bars = (pane && displayBars(pane)) || [];
         for (const [, st] of map) {
           if (!st || !st.rt || !st.rt.out || !st.rt.out.pineLogs) continue;
           const title = (st.rt.meta && st.rt.meta.title) || (st.script && st.script.name) || 'Pine Script';
@@ -460,7 +461,7 @@ const PineUI = {
     let n = 0;
     try {
       for (const [pane, map] of RT) {
-        const bars = (pane && pane.bars) || [];
+        const bars = (pane && displayBars(pane)) || [];
         for (const [instId, st] of map) {
           if (!st || !st.rt || st.status !== 'ok' || !st.rt.out) continue;
           /* A pass in flight is a history replay: its tape is discarded when

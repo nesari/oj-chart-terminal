@@ -12,6 +12,7 @@ import { App } from '../../../core/state.js';
 import { Settings } from './settings.js';
 import { Manager } from './manager.js';
 import { IndicatorsUI } from './indicators-ui.js';
+import { displayBars } from './style-kinds.js'; /* ROUND364: drawn-axis bars */
 import { UI } from '../drawing/ui.js';
 import { Alerts } from '../panels/alerts.js';
 import { Replay } from '../panels/replay.js';
@@ -1859,8 +1860,9 @@ const Toolbar = {};
     }
 
     // legend text (chart canvas is transparent, so the header is drawn here)
-    if (pane.bars.length) {
-      const b = pane.bars[pane.bars.length - 1];
+    const legBars = displayBars(pane);
+    if (legBars.length) {
+      const b = legBars[legBars.length - 1];
       const f = (v) => U.fmtPrice(v, pane.digits);
       const st = App.STYLES.find((x) => x.id === (pane.style || 'candles'));
       ctx.textAlign = 'left';

@@ -31,6 +31,7 @@ import { loadBars, serverOff, setPaneLoading } from './history.js';
 import { sanitizeBars, seriesDataFor, setPaneData } from './data.js';
 import { updateLegend } from './layout.js';
 import { syncAxisWidths } from './pane.js';
+import { isTransformed } from '../style-kinds.js';
 
   /* ROUND120 (user request): per-destination symbol gating for the
      crosshair sync — panes holding the SAME symbol as the source follow
@@ -86,10 +87,11 @@ import { syncAxisWidths } from './pane.js';
       p._xsync = true;
       p._xsyncUntil = now + 100;
       try {
+        const ut = Array.isArray(p._ntBars) && p._ntBars.length ? p._ntBars : p.bars;
         const i = U.nearestIndex(p.barTimes, t);
-        const b = p.bars[i];
+        const b = ut[i];
         const tol = Math.max(1, (App.tfById[p.tf] ? App.tfById[p.tf].sec : 60) / 2);
-        if (b && Math.abs(b.time - t) <= tol) {
+        if (b && b.close != null && Math.abs(b.time - t) <= tol) {
           p.chart.setCrosshairPosition(b.close, t, p.series);
         } else {
           /* the time sits outside THIS chart's data (the source is in its
@@ -170,7 +172,7 @@ import { syncAxisWidths } from './pane.js';
         continue;
       }
       const style = pane.style || 'candles';
-      const transformed = style === 'heikin' || style === 'renko';
+      const transformed = isTransformed(style);
       /* ROUND145 (hunt for the "Value is null" spam): if OUR store holds a
          poisoned bar, the provider fed it through a path that bypassed
          sanitizeBars (or mutated it after) — log the hole with the row */

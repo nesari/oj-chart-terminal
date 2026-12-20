@@ -20,6 +20,7 @@ import { UI } from './ui.js';
 import { Alerts } from '../panels/alerts.js'; /* ROUND51: alert select/drag/delete */
 import { sessionRegions } from '../../../core/session-math.js'; /* ROUND90: session axis region cut */
 import { Images } from './images.js'; /* ROUND343: image payload policy */
+import { displayBars, isNonTime } from '../chart/style-kinds.js'; /* ROUND364: drawn-axis bars */
 
 const HIT = 7;
   const MAGNET_PX = 7; // TV weak magnet: snap only within this pixel radius
@@ -192,7 +193,7 @@ const HIT = 7;
       return {
         ctx: this.ctx, w, h, pw: Math.max(10, w - axisW), ph: Math.max(10, h - timeH),
         mainH, axisW, timeH, digits: pane.digits, times: pane.barTimes, mouse: this.mouse, spacing,
-        bars: pane.bars,
+        bars: displayBars(pane),
         /* ROUND66: the DOM time-axis highlight layer (always ABOVE the .tax-ext
            numbers — see .tax-tags) — timeTag() and the news pills append here */
         taxTags: pane.taxTags,
@@ -248,7 +249,8 @@ const HIT = 7;
       let p = pane.series.coordinateToPrice(y);
       if (mode && mode !== 'off' && !App.altDown && p != null) {
         const li = U.nearestIndex(pane.barTimes, t);
-        const b = pane.bars[li];
+        const dbars = displayBars(pane);
+        const b = dbars[li];
         if (b) {
           const R = magnetRadius(mode); // ROUND80: per-strength radius
           let best = null, bd = Infinity;
@@ -281,8 +283,9 @@ const HIT = 7;
            time funnel (nearestIndex over the compact bars) — the raw LWC
            logical would index pane.bars 3 bars off per crossed boundary */
         const li = U.nearestIndex(pane.barTimes, this._tOf(x));
-        if (li < 0 || li >= pane.bars.length) return null;
-        const b = pane.bars[li];
+        const dbars = displayBars(pane);
+        if (li < 0 || li >= dbars.length) return null;
+        const b = dbars[li];
         if (!b) return null;
         const R = magnetRadius(mode);
         let best = null, bd = Infinity;
@@ -1422,6 +1425,7 @@ const HIT = 7;
       const S = Settings ? Settings.conf : {};
       const mode = S.periodSep || 'hidden';
       if (mode === 'hidden' || !v.bars || v.bars.length < 2) return;
+      if (isNonTime(this.pane && this.pane.style)) return; // synthetic unit axis: no calendar periods
       const off = (App.feed && App.feed.serverOff) || 0;
       // period id of a bar time (server-day / server-week / server-month)
       const perId = (t) => {
@@ -2315,7 +2319,7 @@ const HIT = 7;
          screenshot would be dropped, and never off-screen. The price comes from
          the pane's own coordinate converter so this works on a log/percent axis
          too, instead of assuming a linear mapping. */
-      const bars = pane.bars || [];
+      const bars = displayBars(pane);
       const last = bars.length ? bars[bars.length - 1] : null;
       const v = this.view();
       if (last) {

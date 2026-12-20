@@ -35,6 +35,7 @@ import { Manager } from '../chart/manager.js';
 import { UI } from '../drawing/ui.js';
 import { Replay } from './replay.js';
 import { SessionRange } from './session.js';
+import { isNonTime, resetStyleState } from '../chart/style-kinds.js';
 import { DAY } from '../../../core/session-math.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
@@ -111,6 +112,7 @@ async function fetchWindow(symbol, tfId, fromT, toT, cap) {
 
 function historicalPane(pane, bars, digits) {
   if (digits != null) pane.digits = digits;
+  resetStyleState(pane); // fresh window: renko brick size / derived caches rebuild below
   try {
     Manager.setPaneData(pane, bars);
   } catch (e) {
@@ -119,10 +121,10 @@ function historicalPane(pane, bars, digits) {
   }
   /* BUG-007 invariant: pane.bars only after the series accepted */
   pane.bars = bars;
-  pane.barTimes = bars.map((b) => b.time);
+  /* ROUND364: non-time styles keep the SYNTHETIC axis setPaneData just built */
+  if (!isNonTime(pane.style || 'candles')) pane.barTimes = bars.map((b) => b.time);
   pane._shown = bars.length;
   pane._olderDone = true;      // a historical view is finite by design
-  pane._renkoSize = null;
   pane.pz = { active: false, center: 0, span: 0, at: 0 };
   try {
     const sid = pane._scaleId || 'right';

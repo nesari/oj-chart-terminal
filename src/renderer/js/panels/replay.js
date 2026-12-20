@@ -14,6 +14,7 @@ import { icon } from '../ui/icons.js';
 import { App } from '../../../core/state.js';
 import { Manager } from '../chart/manager.js';
 import { UI } from '../drawing/ui.js';
+import { isNonTime } from '../chart/style-kinds.js';
 
 /* ROUND132 (user request): the speed ladder grew in BOTH directions —
    ultra-slow motion under 0.5x for scalping drills, more granularity in
@@ -200,6 +201,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 8, 10, 15, 20];
   function updatePartial(pane, partial) {
     if (!partial) return;
     const st = pane.style || 'candles';
+    if (isNonTime(st)) { pane._lastPartialClose = partial.close; return; } // synthetic units have no forming time bar
     let pt = partial;
     if (st === 'heikin') {
       const prev = pane._haLast || { open: partial.open, close: partial.open };
@@ -208,12 +210,23 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 8, 10, 15, 20];
       pt = { time: partial.time, open: ho, close: hc, high: Math.max(partial.high, ho, hc), low: Math.min(partial.low, ho, hc) };
     }
     pane._lastPartialClose = pt.close;
+    if (st === 'hlc') {
+      /* the low line is a second series; both must move together */
+      try { pane.series.update({ time: pt.time, value: pt.high }); } catch (e) {}
+      try { if (pane._hlcLow) pane._hlcLow.update({ time: pt.time, value: pt.low }); } catch (e) {}
+      return;
+    }
     let d;
-    if (st === 'line' || st === 'step' || st === 'linemarkers' || st === 'baseline' || st === 'area') {
+    if (st === 'columns') {
+      d = { time: pt.time, value: pt.close - (pane._colBase != null ? pane._colBase : 0) };
+    } else if (st === 'vcandles') {
+      d = Manager.seriesDataFor('vcandles', [pt], { maxVol: pane._vcMaxVol })[0];
+    } else if (st === 'line' || st === 'step' || st === 'linemarkers' || st === 'baseline' || st === 'area') {
       d = { time: pt.time, value: pt.close };
     } else {
       d = { time: pt.time, open: pt.open, high: pt.high, low: pt.low, close: pt.close };
     }
+    if (!d) return;
     try { pane.series.update(d); } catch (e) {}
   }
 
@@ -241,7 +254,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 8, 10, 15, 20];
            into the series after the slice setData (pane.bars stays compact) */
         if (App.sessionHook && App.sessionHook.active()) { try { App.sessionHook.applySeries(pane); } catch (e) {} }
       }
-      if ((pane.style || 'candles') !== 'renko') {
+      if (!isNonTime(pane.style || 'candles')) {
         const bs = Manager.bucketStartFor(tf, Math.floor(cur));
         if (bs > cut && cur - bs >= 0) {
           const partial = partialFor(pane, bs, cur);

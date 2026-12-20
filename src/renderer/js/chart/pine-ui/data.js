@@ -20,6 +20,7 @@ import { PineRenderAdapter } from '../pine-render-adapter.js';
 import { PineScriptsStore } from '../../panels/pine-scripts-store.js';
 import { runFull } from './panel.js';
 import { RT } from './shared.js';
+import { displayBars, isNonTime } from '../style-kinds.js';
 
 /* ------------------------------ ROUND144: MTF -------------------------- */
 /* ROUND226 (TV parity): a declaration timeframe="..." runs the script on
@@ -46,6 +47,10 @@ function resolveDeclTf(pane, raw) {
    back to the chart TF. */
 function htfSpec(pane, inst, scriptSource) {
   try {
+    /* ROUND364: non-time charts draw synthetic units, not time bars — an
+       HTF/lower-TF reframe of synthetic timestamps is meaningless; run the
+       script on the displayed unit bars instead. */
+    if (isNonTime(pane.style)) return null;
     /* ROUND226: declaration timeframe= is the default; an explicit dialog
        pick wins; an explicit Chart pick (touched) beats the declaration. */
     let id = '';
@@ -67,13 +72,14 @@ function htfSpec(pane, inst, scriptSource) {
 /** bars the runtime executes over (SYNC: HTF buckets or chart; lower-TF
  *  needs async fetch — the tick path uses the cache, runFull ensures it) */
 function runBarsFor(pane, inst, scriptSource) {
+  const dbars = displayBars(pane);
   const spec = htfSpec(pane, inst, scriptSource);
-  if (!spec || spec.dir !== 'htf' || !pane.bars.length) return { spec, bars: pane.bars, map: null };
+  if (!spec || spec.dir !== 'htf' || !dbars.length) return { spec, bars: dbars, map: null };
   try {
-    const r = buildHtfBars(pane.bars, spec.sec);
-    if (!r.bars.length) return { spec: null, bars: pane.bars, map: null };
+    const r = buildHtfBars(dbars, spec.sec);
+    if (!r.bars.length) return { spec: null, bars: dbars, map: null };
     return { spec, bars: r.bars, map: r.map };
-  } catch (e) { return { spec: null, bars: pane.bars, map: null }; }
+  } catch (e) { return { spec: null, bars: dbars, map: null }; }
 }
 
 /* ------------------------------ ROUND146: lower-TF MTF ----------------- */
@@ -87,15 +93,16 @@ const LOWER_WARMUP = 500; // seed bars before the chart window (atr/rma warmup)
 
 function lowerCacheFresh(pane, lowerId) {
   const c = pane._mtfLower;
+  const cbars = displayBars(pane);
   if (!c || c.id !== lowerId || !Array.isArray(c.bars) || !c.bars.length) return false;
   const lowerSec = (App.tfById[lowerId] || {}).sec || 60;
   const ttl = Math.max(15000, Math.min(120000, lowerSec * 1000));
   if (Date.now() - (c.at || 0) > ttl) return false;
-  if (!pane.bars.length) return false;
+  if (!cbars.length) return false;
   // a new chart bar arrived past the cache coverage -> stale
-  if (c.bars[c.bars.length - 1].time < pane.bars[pane.bars.length - 1].time) {
+  if (c.bars[c.bars.length - 1].time < cbars[cbars.length - 1].time) {
     const chartSec = (App.tfById[pane.tf] || {}).sec || 60;
-    if (pane.bars[pane.bars.length - 1].time - c.bars[c.bars.length - 1].time >= chartSec) return false;
+    if (cbars[cbars.length - 1].time - c.bars[c.bars.length - 1].time >= chartSec) return false;
   }
   return true;
 }
@@ -127,14 +134,15 @@ async function fetchLowerBars(pane, lowerId, fromT, toT) {
 }
 
 async function ensureLowerBars(pane, lowerId) {
-  if (!pane.bars.length || !App.feed) return null;
+  const cbars = displayBars(pane);
+  if (!cbars.length || !App.feed) return null;
   if (lowerCacheFresh(pane, lowerId)) return pane._mtfLower;
   const lowerSec = (App.tfById[lowerId] || {}).sec || 60;
   const chartSec = (App.tfById[pane.tf] || {}).sec || 60;
-  const end = pane.bars[pane.bars.length - 1].time + chartSec;
-  const spanBars = Math.ceil((end - pane.bars[0].time) / lowerSec);
+  const end = cbars[cbars.length - 1].time + chartSec;
+  const spanBars = Math.ceil((end - cbars[0].time) / lowerSec);
   const want = Math.min(LOWER_CAP, spanBars + LOWER_WARMUP + 10);
-  const fromT = pane.bars[0].time - LOWER_WARMUP * lowerSec;
+  const fromT = cbars[0].time - LOWER_WARMUP * lowerSec;
   let bars = null;
   try {
     bars = await fetchLowerBars(pane, lowerId, fromT, end);
@@ -151,8 +159,9 @@ async function ensureLowerBars(pane, lowerId) {
 function patchLowerForming(pane, lowerId) {
   try {
     const c = pane._mtfLower;
-    if (!c || c.id !== lowerId || !c.bars.length || !pane.bars.length) return;
-    const cb = pane.bars[pane.bars.length - 1];
+    const cbars = displayBars(pane);
+    if (!c || c.id !== lowerId || !c.bars.length || !cbars.length) return;
+    const cb = cbars[cbars.length - 1];
     const lb = c.bars[c.bars.length - 1];
     if (!lb || lb.time > cb.time || !isFinite(cb.close)) return;
     if (isFinite(cb.high) && cb.high > lb.high) lb.high = cb.high;
@@ -165,9 +174,10 @@ function patchLowerForming(pane, lowerId) {
 /** lower run-window for the CURRENT chart bars (window + up-map) */
 function lowerRunFor(pane, lowerId) {
   const c = pane._mtfLower;
-  if (!c || c.id !== lowerId || !c.bars.length || !pane.bars.length) return null;
+  const cbars = displayBars(pane);
+  if (!c || c.id !== lowerId || !c.bars.length || !cbars.length) return null;
   try {
-    const r = lowerWindowForChart(pane.bars, c.bars, LOWER_WARMUP);
+    const r = lowerWindowForChart(cbars, c.bars, LOWER_WARMUP);
     if (!r.bars.length) return null;
     return r;
   } catch (e) { return null; }
@@ -262,7 +272,7 @@ function inWindowSec(t, w) {
 
 /** slice the cached M1 history into per-chart-bar intrabar arrays */
 function buildIntrabars(pane, m1Bars) {
-  const bars = pane.bars;
+  const bars = displayBars(pane);
   const tfSec = (App.tfById[pane.tf] || {}).sec || 60;
   const out = new Array(bars.length);
   if (!m1Bars || !m1Bars.length || !bars.length) return out;
@@ -286,7 +296,7 @@ function buildIntrabars(pane, m1Bars) {
 }
 
 function refreshLastIntrabar(pane, intrabars, m1Bars) {
-  const bars = pane.bars;
+  const bars = displayBars(pane);
   if (!bars.length || !m1Bars || !m1Bars.length) return;
   const tfSec = (App.tfById[pane.tf] || {}).sec || 60;
   const t0 = bars[bars.length - 1].time, t1 = t0 + tfSec;

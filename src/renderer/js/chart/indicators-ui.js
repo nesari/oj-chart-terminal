@@ -34,6 +34,7 @@ import { nextInstanceId, dropInstanceIds } from '../../../core/instance-id.js';
 import { PineScriptsStore } from '../panels/pine-scripts-store.js';
 import { PineEditor } from '../panels/pine-editor.js';
 import { compile } from '../../../core/pine/compile.js';
+import { displayBars } from './style-kinds.js'; /* ROUND364: drawn-axis bars */
 
 const UI = {};
 const FAV_KEY = 'mt5_ind_favs';
@@ -333,9 +334,10 @@ function renderRows(pane) {
 }
 
 function updateRowValues(pane, hoverTime) {
-  const bars = pane.bars || [];
+  const bars = displayBars(pane);
   let idx = bars.length - 1;
   if (hoverTime != null && pane.barTimes && pane.barTimes.length) idx = U.nearestIndex(pane.barTimes, hoverTime);
+  if (idx < 0 || idx >= bars.length) idx = bars.length - 1;
   const S = (window.__app && window.__app.Settings && window.__app.Settings.conf) || {};
   const showVals = S.stIndValues !== false && S.indFin !== 'hidden';
   for (const rec of pane.indicators || []) {

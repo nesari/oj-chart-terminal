@@ -29,6 +29,7 @@ import { Log } from '../../../core/logger.js';
 import { U } from '../core/util.js';
 import { App } from '../../../core/state.js';
 import { TPO } from './tpo.js';
+import { displayBars } from './style-kinds.js';
 
 const DEBOUNCE_MS = 220;
 
@@ -67,7 +68,9 @@ const TpoOverlay = {
 
   /** The bar window + settings this paint depends on. Time is deliberately absent. */
   plan(pane) {
-    const bars = (pane && pane.bars) || [];
+    /* ROUND364: build the profile from the DRAWN bars (synthetic units on
+       non-time styles), same grid as the time scale and session anchors. */
+    const bars = (pane && displayBars(pane)) || [];
     if (!bars.length) return null;
     const n = bars.length;
     /* the SESSION window: from the last day boundary to the end, the same anchor
@@ -90,7 +93,7 @@ const TpoOverlay = {
   compute(pane, plan) {
     const hit = this._cache.get(plan.key);
     if (hit) return hit;
-    const out = TPO.build(pane.bars, plan.i0, plan.i1, {
+    const out = TPO.build(displayBars(pane), plan.i0, plan.i1, {
       bins: this.cfg.bins,
       periodBars: this.cfg.periodBars,
       vaPct: this.cfg.vaPct,

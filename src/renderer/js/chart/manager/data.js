@@ -10,12 +10,13 @@ import { U } from '../../core/util.js';
 import { Log } from '../../../../core/logger.js';
 import { AppErr } from '../../../../core/errors.js';
 import { icon } from '../../ui/icons.js';
-import { buildNonTime } from '../non-time/series.js';
+import { buildNonTime, autoRange } from '../non-time/series.js';
 import { TZ } from '../../../../core/timezone.js';
 import {
   columns as styleColumns, columnBase,
   hlc as styleHlc, volumeCandles as styleVolumeCandles, maxVolume,
 } from '../styles.js'; /* ROUND337 (P8-01): columns / HLC area / volume candles */
+import { isNonTime } from '../style-kinds.js';
 import { Theme } from '../../core/theme.js';
 import { App } from '../../../../core/state.js';
 import { Settings } from '../settings.js';
@@ -215,12 +216,32 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     return chart.addCandlestickSeries(opt(so)); // candles / hollow / heikin / renko / range / linebreak
   }
 
-  function transformData(style, bars) {
+  /* ROUND364: one Heikin-Ashi row from a raw bar and the PREVIOUS HA row.
+     transformData and the live tick path share this exact formula. */
+  function heikinRow(b, prev) {
+    const hc = (b.open + b.high + b.low + b.close) / 4;
+    const ho = prev ? (prev.open + prev.close) / 2 : (b.open + b.close) / 2;
+    return { time: b.time, open: ho, close: hc, high: Math.max(b.high, ho, hc), low: Math.min(b.low, ho, hc) };
+  }
+
+  function transformData(style, bars, ctx) {
     /* ROUND337 (roadmap P8-01): the three new styles delegate to the pure module,
-       so the geometry is testable without a chart handle. */
-    if (style === 'columns') return styleColumns(bars, columnBase(bars));
-    if (style === 'vcandles') return styleVolumeCandles(bars, maxVolume(bars), styleColors());
-    if (style === 'hlc') return styleHlc(bars, styleColors()).high;
+       so the geometry is testable without a chart handle. ROUND364: ctx lets a
+       single-row tick update pass the WINDOW state (base / maxVol) instead of
+       recomputing it from the one changed bar. */
+    const o = ctx || {};
+    if (style === 'columns') {
+      const base = (o.base != null && isFinite(Number(o.base))) ? Number(o.base) : columnBase(bars);
+      return styleColumns(bars, base);
+    }
+    if (style === 'vcandles') {
+      const mv = (o.maxVol != null && isFinite(Number(o.maxVol))) ? Number(o.maxVol) : maxVolume(bars);
+      return styleVolumeCandles(bars, mv, o.colors || styleColors());
+    }
+    if (style === 'hlc') return styleHlc(bars, o.colors || styleColors()).high;
+    /* ROUND346: Kagi is a LINE series — every row must carry `value`. Sending
+       OHLC rows without `value` made LWC throw "Value is null" on every tick. */
+    if (style === 'kagi') return bars.map((b) => ({ time: b.time, value: b.close }));
     if (style === 'line' || style === 'area' || style === 'step' || style === 'linemarkers' || style === 'baseline') {
       return bars.map((b) => ({ time: b.time, value: b.close }));
     }
@@ -241,10 +262,10 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     if (style === 'heikin') {
       const out = [];
       for (let i = 0; i < bars.length; i++) {
-        const b = bars[i];
-        const hc = (b.open + b.high + b.low + b.close) / 4;
-        const ho = i ? (out[i - 1].open + out[i - 1].close) / 2 : (b.open + b.close) / 2;
-        out.push({ time: b.time, open: ho, close: hc, high: Math.max(b.high, ho, hc), low: Math.min(b.low, ho, hc) });
+        /* ROUND364: a single-row tick update passes the previous HA row in
+           ctx.prev so the forming bar keeps the full-history chain instead of
+           resetting its open to (open+close)/2. */
+        out.push(heikinRow(bars[i], i ? out[i - 1] : (o.prev || null)));
       }
       return out;
     }
@@ -271,10 +292,10 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     if (!cnt) return 0;
     return snapNice(sum / cnt);
   }
-  function renkoSizeFor(pane) {
+  function renkoSizeFor(pane, srcBars) {
     const manual = Settings && Settings.conf.renkoBrick ? parseFloat(Settings.conf.renkoBrick) : 0;
     if (manual > 0) return manual;
-    if (!pane._renkoSize) pane._renkoSize = atrBrickSize(pane.bars, pane.digits) || U.pointSize(pane.digits || 5) * 20;
+    if (!pane._renkoSize) pane._renkoSize = atrBrickSize(srcBars || pane.bars, pane.digits) || U.pointSize(pane.digits || 5) * 20;
     return pane._renkoSize;
   }
   function renkoBricks(bars, size, stepSec) {
@@ -416,13 +437,31 @@ import { insertDayGaps } from '../../../../core/session-math.js';
       pane._sessGapIdx = null;
       return false;
     }
-    const mapped = transformData(style, bars);
+    /* ROUND364: HLC feeds a second LOW series that must carry the SAME gap
+       rows as the high series, otherwise the two axes disagree. */
+    const hlcAll = style === 'hlc' ? styleHlc(bars, styleColors()) : null;
+    const mapped = hlcAll ? hlcAll.high : transformData(style, bars);
     const rows = [];
+    const lowRows = hlcAll ? [] : null;
     let i = 0;
     for (const r of withGaps) {
-      if (Object.keys(r).length === 1) rows.push({ time: r.time });
-      else rows.push(mapped[i++]);
+      if (Object.keys(r).length === 1) {
+        rows.push({ time: r.time });
+        if (lowRows) lowRows.push({ time: r.time });
+      } else {
+        rows.push(mapped[i]);
+        if (lowRows) lowRows.push(hlcAll.low[i]);
+        i++;
+      }
     }
+    if (hlcAll) {
+      pane._hlcColors = hlcAll.colors;
+      try {
+        const low = Manager.ensureHlcLow(pane);
+        if (low) low.setData(lowRows);
+      } catch (e) {}
+    }
+    rememberStyleState(pane, style, bars, mapped, hlcAll);
     seriesWriteOk(pane, 'breaks-setData', rows);
     try { pane.series.setData(rows); } catch (e) {}
     pane._sessWithGapTimes = withGaps.map((r) => r.time);
@@ -435,12 +474,29 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     if (style === 'baseline') {
       try { pane.series.applyOptions({ baseValue: pane.baseVal != null ? pane.baseVal : (bars.length ? bars[0].close : 0) }); } catch (e) {}
     }
-    if (style === 'heikin') {
-      const hd = transformData('heikin', bars);
-      pane._haLast = hd.length ? { open: hd[hd.length - 1].open, close: hd[hd.length - 1].close } : null;
-    }
     return true;
   }
+
+  /* ROUND364: remember the per-style cache every tick update needs, from the
+     exact rows that were just written (one place, both feed paths). */
+  function rememberStyleState(pane, style, bars, rows, hlcAll) {
+    pane._ntBars = null;
+    if (style === 'columns') {
+      pane._colBase = columnBase(bars);
+      try { pane.series.applyOptions({ base: pane._colBase }); } catch (e) {}
+    } else if (style === 'vcandles') {
+      pane._vcMaxVol = maxVolume(bars);
+    } else if (style === 'hlc') {
+      const h = hlcAll || styleHlc(bars, styleColors());
+      pane._hlcColors = h.colors;
+    } else if (style === 'heikin') {
+      const hd = rows || transformData('heikin', bars);
+      const n = hd.length;
+      pane._haLast = n ? { time: hd[n - 1].time, open: hd[n - 1].open, close: hd[n - 1].close } : null;
+      pane._haPrev = n > 1 ? { time: hd[n - 2].time, open: hd[n - 2].open, close: hd[n - 2].close } : null;
+    }
+  }
+  Manager.rememberStyleState = rememberStyleState;
 
   /** ROUND337 (P8-01): create the LOW line for the HLC style, once per pane.
    *  Idempotent and cheap when the style is not HLC (it removes a stale line). */
@@ -480,54 +536,123 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     } catch (e) { return false; }
   };
 
+  /* ROUND364: one builder entry for both the full series pass and the live tick
+     diff. Renko keeps its own atr-sized brick rule; the other non-time styles
+     read their parameter from Settings. When the setting is left on AUTO (0),
+     the derived parameter is computed ONCE per pane/style/history and FROZEN:
+     autoRange() averages the last 200 bars, so recomputing it on every tick
+     (the forming bar's high-low moves) or on every appended bar changed the
+     whole unit geometry each time — the series reflowed, the count jumped and
+     every indicator/Pine run restarted on a moving target. */
+  function nonTimeOpts(pane, bars) {
+    const S = (Settings && Settings.conf) || {};
+    const style = pane.style || 'candles';
+    const rangeSet = parseFloat(S.rangeSize) || 0;
+    const revSet = parseFloat(S.kagiReversal) || 0;
+    const boxSet = parseFloat(S.pnfBox) || 0;
+    const lines = parseInt(S.lineBreakLines, 10) || 0;
+    const pnfRev = parseInt(S.pnfReversal, 10) || 0;
+    const key = style + '|' + pane.tf + '|' + pane.symbol + '|' + rangeSet + '|' + revSet + '|' + boxSet;
+    let cache = pane._ntParamCache;
+    if (!cache || cache.key !== key) {
+      cache = { key };
+      pane._ntParamCache = cache;
+    }
+    let range = rangeSet, reversal = revSet, box = boxSet;
+    if (style === 'range' && !(range > 0)) {
+      if (!(cache.range > 0)) cache.range = autoRange(bars);
+      range = cache.range;
+    } else if (style === 'kagi' && !(reversal > 0)) {
+      if (!(cache.reversal > 0)) cache.reversal = autoRange(bars) * 2;
+      reversal = cache.reversal;
+    } else if (style === 'pnf' && !(box > 0)) {
+      if (!(cache.box > 0)) cache.box = autoRange(bars) / 2;
+      box = cache.box;
+    }
+    return {
+      range, lines, reversal, box, pnfReversal: pnfRev,
+      stepSec: App.tfById[pane.tf] ? App.tfById[pane.tf].sec : 60,
+    };
+  }
+
+  function buildNonTimeSeries(pane, style, bars) {
+    if (style !== 'renko') return buildNonTime(style, bars, nonTimeOpts(pane, bars));
+    const tf = App.tfById[pane.tf];
+    const size = renkoSizeFor(pane, bars);
+    return { units: renkoBricks(bars, size, tf ? tf.sec : 60), param: size };
+  }
+
+  function nonTimeRows(style, units, bars) {
+    if (!units.length) {
+      /* an empty synthetic series must not blank the chart: fall back to the
+         time bars so the user sees data and the parameter, not a void — in the
+         style's OWN row shape (a line style needs `value`, never raw OHLC). */
+      return style === 'kagi'
+        ? bars.map((b) => ({ time: b.time, value: b.close }))
+        : bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }));
+    }
+    return style === 'kagi'
+      ? units.map((u) => ({ time: u.time, value: u.close }))
+      : units.map((u) => ({ time: u.time, open: u.open, high: u.high, low: u.low, close: u.close }));
+  }
+
+  function sameUnit(a, b) {
+    return !!(a && b && a.time === b.time && a.open === b.open && a.high === b.high &&
+      a.low === b.low && a.close === b.close && a.volume === b.volume && a.up === b.up);
+  }
+
   function setPaneData(pane, bars) {
     const style = pane.style || 'candles';
     if (style === 'renko') {
-      const size = renkoSizeFor(pane);
+      /* ROUND288: renko has no continuous time axis — no day breaks */
+      pane._sessWithGapTimes = null;
+      pane._sessGapIdx = null;
+      pane._sessBreaksOnly = false;
+      const size = renkoSizeFor(pane, bars);
       const bricks = renkoBricks(bars, size, App.tfById[pane.tf].sec);
       const rows = bricks.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }));
       seriesWriteOk(pane, 'renko-setData', rows); // ROUND145: logs context on poison, never blocks
       try { pane.series.setData(rows); } catch (e) {}
+      /* ROUND364: remember the DRAWN bars — every consumer that indexes the
+         synthetic axis (legend, Pine, crosshair) reads these, not pane.bars. */
+      pane._ntBars = bricks;
+      pane._ntSrcT = bars.length ? bars[bars.length - 1].time : null;
       pane.barTimes = bricks.map((b) => b.time);
-      /* ROUND288: renko has no continuous time axis — no day breaks */
-      pane._sessWithGapTimes = null;
-      pane._sessGapIdx = null;
       return;
     }
     /* ROUND346 / roadmap P12a: the other non-time styles go through the SAME path
        as renko — build a synthetic series, write it, and keep the unit times for
        the crosshair and the axis. One branch, one behaviour, so a fix to renko's
        plumbing cannot leave range/line-break/kagi behind. */
-    if (style === 'range' || style === 'linebreak' || style === 'kagi' || style === 'pnf') {
+    if (isNonTime(style)) {
       /* The parameter lives in Settings.conf like renkoBrick, so it PERSISTS with
          the user's settings. Reading `pane.opt` (which no pane owns) silently fed
          `undefined` to every builder, so every style produced the SAME series and
-         the roadmap's "count changes with the parameter" could never hold. */
-      const S = (Settings && Settings.conf) || {};
-      const built = buildNonTime(style, bars, {
-        range: parseFloat(S.rangeSize) || 0,
-        lines: parseInt(S.lineBreakLines, 10) || 0,
-        reversal: parseFloat(S.kagiReversal) || 0,
-        box: parseFloat(S.pnfBox) || 0,
-        pnfReversal: parseInt(S.pnfReversal, 10) || 0,
-        stepSec: App.tfById[pane.tf] ? App.tfById[pane.tf].sec : 60,
-      });
+         the roadmap's "count changes with the parameter" could never hold.
+         ROUND364: the same builder entry as the tick path, with the AUTO parameter
+         frozen per pane/style so ticks never reflow the whole chart. */
+      const built = buildNonTimeSeries(pane, style, bars);
       const units = built.units || [];
+      /* ROUND364: a non-time chart never has day gaps — clear stale axes on
+         EVERY exit (the empty fallback used to return without clearing them). */
+      pane._sessWithGapTimes = null;
+      pane._sessGapIdx = null;
+      pane._sessBreaksOnly = false;
+      pane._nontimeParam = built.param;
+      pane._ntSrcT = bars.length ? bars[bars.length - 1].time : null;
       if (!units.length) {
-        /* an empty synthetic series must not blank the chart: fall back to the
-           time bars so the user sees data and the parameter, not a void */
-        seriesWriteOk(pane, 'nontime-empty', bars);
-        try { pane.series.setData(bars); } catch (e) {}
+        const fb = nonTimeRows(style, [], bars);
+        pane._ntBars = bars;
+        seriesWriteOk(pane, 'nontime-empty', fb);
+        try { pane.series.setData(fb); } catch (e) {}
         pane.barTimes = bars.map((b) => b.time);
         return;
       }
-      const rows = units.map((u) => ({ time: u.time, open: u.open, high: u.high, low: u.low, close: u.close }));
+      const rows = nonTimeRows(style, units, bars);
+      pane._ntBars = units;
       seriesWriteOk(pane, 'nontime-setData:' + style, rows);
       try { pane.series.setData(rows); } catch (e) {}
       pane.barTimes = units.map((u) => u.time);
-      pane._nontimeParam = built.param;
-      pane._sessWithGapTimes = null;
-      pane._sessGapIdx = null;
       return;
     }
     /* ROUND288 (TV parity): Session breaks. When the setting is on, the same
@@ -550,10 +675,12 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     pane._sessGapIdx = null;
     pane._sessBreaksOnly = false;
     const rows = transformData(style, bars);
+    pane._ntBars = null;
     /* ROUND337 (P8-01): the columns transform subtracts a base, so the SERIES must
        be told the same base or the column grows from the wrong line. Set it on every
        data pass (the window's low changes as the user scrolls). */
     if (style === 'columns') {
+      pane._colBase = columnBase(bars);
       try { pane.series.applyOptions({ base: columnBase(bars) }); } catch (e) {}
     }
     /* ROUND337: the HLC style needs TWO lines and a fill; the transform gave the high
@@ -561,6 +688,7 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     if (style === 'hlc') {
       try { Manager.setHlcLow(pane, bars); } catch (e) {}
     }
+    if (style === 'vcandles') pane._vcMaxVol = maxVolume(bars);
     seriesWriteOk(pane, 'setData', rows); // ROUND145: logs context on poison, never blocks
     try { pane.series.setData(rows); } catch (e) {}
     pane.barTimes = bars.map((b) => b.time);
@@ -573,16 +701,168 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     if (style === 'baseline') {
       try { pane.series.applyOptions({ baseValue: pane.baseVal != null ? pane.baseVal : (bars.length ? bars[0].close : 0) }); } catch (e) {}
     }
-    if (style === 'heikin') {
-      const hd = transformData('heikin', bars);
-      pane._haLast = hd.length ? { open: hd[hd.length - 1].open, close: hd[hd.length - 1].close } : null;
-    }
+    rememberStyleState(pane, style, bars, rows, null);
   }
   Manager.setPaneData = setPaneData;
 
-  /* legacy single-bar transform (used by tick updates) */
-  function seriesDataFor(style, bars) {
-    return transformData(style, bars);
+  /* ROUND364: one live-tick update path per style family.
+     - NON-TIME: the synthetic unit series must be rebuilt from pane.bars; a raw
+       single-row update dropped `value` for kagi (LWC "Value is null") and
+       desynced every derived builder from its full-history chain.
+     - DERIVED: update the forming row WITH the cached window state (HA prev,
+       column base, volume max, HLC low + colours); a state change (new low /
+       new max volume) or a session-gap axis needs the full setPaneData pass.
+     - Plain time-based styles keep the single-row series.update. */
+  function tickUpdate(pane, changed, isNewBar) {
+    const style = pane.style || 'candles';
+    if (isNonTime(style)) {
+      const bars = pane.bars;
+      const old = Array.isArray(pane._ntBars) ? pane._ntBars : [];
+      const srcT = bars.length ? bars[bars.length - 1].time : null;
+      let fresh = null;
+      try { fresh = buildNonTimeSeries(pane, style, bars); } catch (e) { fresh = null; }
+      const units = (fresh && fresh.units) || [];
+      /* ROUND364: the builder can legitimately return ZERO units (a dead-flat
+         or too-quiet window). setPaneData then draws the real bars in this
+         style's own row shape as a fallback; keep the live tick on a single-row
+         update too instead of re-writing the whole fallback on every tick. */
+      if (!units.length && bars.length && Array.isArray(pane._ntBars) &&
+          pane._ntBars === bars && Array.isArray(pane.barTimes) &&
+          (pane.barTimes.length === bars.length || pane.barTimes.length === bars.length - 1)) {
+        const lb = bars[bars.length - 1];
+        const row = nonTimeRows(style, [], [lb])[0];
+        if (row && seriesWriteOk(pane, 'tick-update', [row])) {
+          try { pane.series.update(row); } catch (e) {}
+          if (pane.barTimes.length === bars.length - 1) pane.barTimes.push(row.time);
+          else pane.barTimes[pane.barTimes.length - 1] = row.time;
+          pane._ntSrcT = srcT;
+          if (fresh) pane._nontimeParam = fresh.param;
+          return;
+        }
+      }
+      /* Within one real bar the synthetic axis is stable and the builders are
+         deterministic: if every unit except the last is unchanged, one row
+         update is exactly equivalent to a full rebuild. */
+      if (units.length && old.length === units.length && pane._ntSrcT === srcT &&
+          Array.isArray(pane.barTimes) && pane.barTimes.length === units.length) {
+        let samePrefix = true;
+        for (let i = 0; i < units.length - 1; i++) {
+          if (!sameUnit(old[i], units[i])) { samePrefix = false; break; }
+        }
+        if (samePrefix) {
+          const lastOld = old[units.length - 1];
+          const lastNew = units[units.length - 1];
+          if (sameUnit(lastOld, lastNew)) return;
+          const row = nonTimeRows(style, [lastNew], [])[0];
+          if (row && seriesWriteOk(pane, 'tick-update', [row])) {
+            try { pane.series.update(row); } catch (e) {}
+            old[units.length - 1] = lastNew;
+            pane.barTimes[pane.barTimes.length - 1] = lastNew.time;
+            if (fresh) pane._nontimeParam = fresh.param;
+            return;
+          }
+        }
+      }
+      /* Full rebuild: a new unit or a new real bar re-stamps the whole synthetic
+         axis. Keep the user's viewport (follow the live edge only if they were
+         already there) so the rebuild never looks like a jump. */
+      let lr = null;
+      try { lr = pane.chart.timeScale().getVisibleLogicalRange(); } catch (e) {}
+      setPaneData(pane, bars);
+      if (Manager.realignCompares) { try { Manager.realignCompares(pane); } catch (e) {} }
+      if (lr) {
+        try {
+          const ts = pane.chart.timeScale();
+          const cur = ts.getVisibleLogicalRange();
+          const n0 = old.length;
+          const n1 = pane._ntBars ? pane._ntBars.length : (pane.barTimes || []).length;
+          if (!cur || Math.abs(cur.from - lr.from) > 0.5 || Math.abs(cur.to - lr.to) > 0.5) {
+            const atRight = n0 > 0 && lr.to >= n0 - 1.5;
+            const shift = atRight ? (n1 - n0) : 0;
+            ts.setVisibleLogicalRange({ from: Math.max(0, lr.from + shift), to: Math.max(1, lr.to + shift) });
+          }
+        } catch (e) {}
+      }
+      return;
+    }
+    if (style === 'heikin') {
+      /* pane._haPrev is the HA row BEFORE the forming bar; when a new real bar
+         starts, the previous forming row (pane._haLast) is now final. */
+      let prev = pane._haPrev;
+      const last = pane._haLast;
+      if (!last || last.time !== changed.time) {
+        if (last) { pane._haPrev = last; prev = last; }
+      }
+      if (isNewBar && pane._sessGapIdx) { setPaneData(pane, pane.bars); return; }
+      const row = heikinRow(changed, prev);
+      pane._haLast = { time: row.time, open: row.open, close: row.close };
+      if (seriesWriteOk(pane, 'tick-update', [row])) {
+        try { pane.series.update(row); } catch (e) {}
+      }
+      return;
+    }
+    if (style === 'columns') {
+      if (isNewBar && pane._sessGapIdx) { setPaneData(pane, pane.bars); return; }
+      const base = columnBase(pane.bars);
+      if (pane._colBase == null || Math.abs(base - pane._colBase) > 1e-12) {
+        setPaneData(pane, pane.bars); // the base moved: every column value shifts
+        return;
+      }
+      const row = transformData('columns', [changed], { base: pane._colBase })[0];
+      if (row && !(isNewBar && pane._sessGapIdx) && seriesWriteOk(pane, 'tick-update', [row])) {
+        try { pane.series.update(row); } catch (e) {}
+      }
+      return;
+    }
+    if (style === 'hlc') {
+      if (isNewBar && pane._sessGapIdx) { setPaneData(pane, pane.bars); return; }
+      const bars = pane.bars;
+      const i = bars.length - 1;
+      const b = bars[i];
+      const c = styleColors();
+      const prevClose = i > 0 ? bars[i - 1].close : null;
+      const isUp = prevClose == null ? (b.close >= b.open) : (b.close > prevClose);
+      const hi = { time: b.time, value: b.high };
+      const lo = { time: b.time, value: b.low };
+      const col = { time: b.time, color: isUp ? c.up : c.down, up: isUp };
+      if (seriesWriteOk(pane, 'tick-update', [hi])) {
+        try { pane.series.update(hi); } catch (e) {}
+      }
+      try {
+        const lowS = pane._hlcLow || Manager.ensureHlcLow(pane);
+        if (lowS) lowS.update(lo);
+      } catch (e) {}
+      if (Array.isArray(pane._hlcColors)) {
+        const lastC = pane._hlcColors[pane._hlcColors.length - 1];
+        if (lastC && lastC.time === b.time) pane._hlcColors[pane._hlcColors.length - 1] = col;
+        else pane._hlcColors.push(col);
+      }
+      return;
+    }
+    if (style === 'vcandles') {
+      if (isNewBar && pane._sessGapIdx) { setPaneData(pane, pane.bars); return; }
+      const mv = maxVolume(pane.bars);
+      if (pane._vcMaxVol == null || Math.abs(mv - pane._vcMaxVol) > 1e-12) {
+        setPaneData(pane, pane.bars); // a new volume maximum rescales every body
+        return;
+      }
+      const row = transformData('vcandles', [changed], { maxVol: pane._vcMaxVol, colors: styleColors() })[0];
+      if (row && seriesWriteOk(pane, 'tick-update', [row])) {
+        try { pane.series.update(row); } catch (e) {}
+      }
+      return;
+    }
+    /* plain time-based styles */
+    const urow = transformData(style, [changed])[0];
+    if (urow && seriesWriteOk(pane, 'tick-update', [urow])) {
+      try { pane.series.update(urow); } catch (e) {}
+    }
+  }
+  Manager.tickUpdate = tickUpdate;
+
+  /* legacy single-bar transform (used by tick updates and Replay)'s forming row */
+  function seriesDataFor(style, bars, ctx) {
+    return transformData(style, bars, ctx);
   }
 
   function styleName(id) {
@@ -590,4 +870,4 @@ import { insertDayGaps } from '../../../../core/session-math.js';
     return s ? s.name : id;
   }
 
-export { chartOptions, chartTimeScaleOpts, priceMargins, styleColors, seriesOptions, makeSeries, transformData, snapNice, atrBrickSize, renkoSizeFor, renkoBricks, finiteNum, sanitizeBars, seriesWriteOk, applyPaneMarkers, setPaneData, seriesDataFor, styleName };
+export { chartOptions, chartTimeScaleOpts, priceMargins, styleColors, seriesOptions, makeSeries, transformData, snapNice, atrBrickSize, renkoSizeFor, renkoBricks, finiteNum, sanitizeBars, seriesWriteOk, applyPaneMarkers, setPaneData, tickUpdate, seriesDataFor, styleName };

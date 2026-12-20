@@ -38,6 +38,7 @@ import { Manager, LWC } from './shared.js';
 
 import { applySeriesFormat, updateLegend } from './layout.js';
 import { sanitizeBars, setPaneData } from './data.js';
+import { isTransformed, resetStyleState } from '../style-kinds.js';
 import { applySymbol, lastTickAt, onTick, resetPriceZoom, scheduleStaleReload, tickPx } from './render.js';
 
   function serverOff() { return (App.feed && App.feed.serverOff) || 0; }
@@ -227,7 +228,9 @@ import { applySymbol, lastTickAt, onTick, resetPriceZoom, scheduleStaleReload, t
         try { Log && Log.warn('chart', 'no history after retries — stale series cleared', { symbol: pane.symbol, tf: pane.tf }); } catch (e) {} // round 28
         resetPriceZoom(pane);
         pane.bars = []; pane.barTimes = [];
+        resetStyleState(pane);
         try { pane.series.setData([]); } catch (e) {}
+        try { if (pane._hlcLow) pane._hlcLow.setData([]); } catch (e) {}
         pane._shown = 0;
         pane._loadedAt = Date.now();
         pane._olderDone = false;
@@ -245,7 +248,7 @@ import { applySymbol, lastTickAt, onTick, resetPriceZoom, scheduleStaleReload, t
          never constrain the fresh series — reset it with the reload
          (R25: resetPriceZoom also re-arms autoScale on the active scale) */
       resetPriceZoom(pane);
-      pane._renkoSize = null;
+      resetStyleState(pane);
       pane.baseVal = bars.length ? bars[0].close : 0;
       try {
         setPaneData(pane, bars);
@@ -274,11 +277,13 @@ import { applySymbol, lastTickAt, onTick, resetPriceZoom, scheduleStaleReload, t
       histTruthCheck(pane, bars); // round 29: history vs fresh live tick
       /* BUG-007 consistency probe: the series and the legend must hold the
          same last close — a mismatch means the scale would disagree with the
-         legend (the constant-axis class). Surfaced for diagnostics (F-04). */
+         legend (the constant-axis class). Surfaced for diagnostics (F-04).
+         ROUND364: only meaningful for styles whose series is raw OHLC; derived
+         and non-time styles legitimately draw transformed rows. */
       try {
         const sd = pane.series.data ? pane.series.data() : null;
         const last = bars[bars.length - 1];
-        if (sd && sd.length && last) {
+        if (!isTransformed(pane.style || 'candles') && sd && sd.length && last) {
           const sc = sd[sd.length - 1].close;
           if (isFinite(sc) && isFinite(last.close) && Math.abs(sc - last.close) > 1e-9) {
             try { Log.warn('data', 'series/legend divergence', { symbol: pane.symbol, tf: pane.tf, series: sc, legend: last.close }); } catch (e) {}

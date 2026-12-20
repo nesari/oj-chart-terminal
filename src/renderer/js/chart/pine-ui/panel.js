@@ -24,6 +24,7 @@ import { applyInstanceStyle, effServerOffSec, fetchXSym, hookXSymTicks, loadDefa
 import { PineUI, framePane } from './runtime.js';
 import { _tickAt, _tickEvery } from './shared.js';
 import { openSettingsDialog } from './templates.js';
+import { displayBars, isNonTime } from '../style-kinds.js'; /* ROUND364: drawn axis */
 
 /* ------------------------------ instance lifecycle -------------------- */
 
@@ -134,7 +135,7 @@ async function rebuild(pane, inst, opts) {
     htf: (htfSpec(pane, inst, script.source) || {}).id || '' };
   map.set(inst.id, st);
   renderRows(pane);
-  if (!pane.bars.length) return; // data arrives later via Manager.recomputePine
+  if (!displayBars(pane).length) return; // data arrives later via Manager.recomputePine
   // input defs: dry-collect once so the settings dialog can open before data
   if (!st.inputDefs || !st.inputDefs.length) {
     const ci = c.collectInputs({
@@ -175,15 +176,16 @@ async function rebuild(pane, inst, opts) {
      env.symBars['SYM|sec'] (§12). Parallel, best-effort, skipped when the
      script only references the chart symbol.
      ROUND170 (phase 1c): subscribe for live ticks + missing-pair retry. */
-  const spanSec = pane.bars.length > 1
-    ? Math.max(60, pane.bars[pane.bars.length - 1].time - pane.bars[0].time) : 86400;
+  const db = displayBars(pane);
+  const spanSec = db.length > 1
+    ? Math.max(60, db[db.length - 1].time - db[0].time) : 86400;
   const wantFor = (sec) => Math.max(100, Math.min(5000, Math.ceil(spanSec / sec) + 50));
   try {
     const pairs = scanXSymPairs(script.source, pane.symbol, pane.tf);
     /* ROUND210 probe: which cross-symbol pairs the static scan saw (ticker
        handles included) — the E2E pins prefetch without timing tricks. */
     st.lastXSymPairs = pairs.map(([s, t, sec]) => s + '|' + sec);
-    if (pairs.length && pane.bars.length) {
+    if (pairs.length && db.length) {
       hookXSymTicks();
       const got = {};
       await Promise.all(pairs.map(async ([symBare, tfId, sec]) => {
@@ -289,7 +291,7 @@ async function waitForIdle(st) {
 
 async function runFull(pane, inst) {  const st = state(pane, inst.id);
   if (!st || !st.rt) return;
-  if (!pane.bars.length) return;
+  if (!displayBars(pane).length) return;
   /* ROUND77 (BUG-76-B): the per-tick hook used to re-enter the runtime while
      the initial chunked history pass was still yielding to the event loop —
      updateForming()/runAll() then executed the LAST bar against HALF-BUILT
@@ -313,7 +315,7 @@ async function runFull(pane, inst) {  const st = state(pane, inst.id);
          window (see there). */
   const myPass = st.passToken = (st.passToken || 0) + 1;
   const stillMine = () => rtMap(pane).get(inst.id) === st && st.passToken === myPass;
-  const sigAtStart = barSig(pane.bars);
+  const sigAtStart = barSig(displayBars(pane));
   /* ROUND160 (user report: adding SMC wiped every OTHER indicator until it
      finished, and its own lines visibly "grew" across the chart): the chunked
      pass yields to the event loop, and each 400-bar chunk changes barIndex +
@@ -333,7 +335,7 @@ async function runFull(pane, inst) {  const st = state(pane, inst.id);
     const needsMagnifier = !!(st.rt && st.rt.meta && st.rt.meta.isStrategy &&
       (((st.rt.meta.strategy || {}).use_bar_magnifier === true) ||
         (stratPropsNow && stratPropsNow.use_bar_magnifier === true)));
-    if (needsLowerTf || needsMagnifier) {
+    if ((needsLowerTf || needsMagnifier) && !isNonTime(pane.style)) {
       const cache = await ensureM1Cache(pane, !pane._pineM1);
       if (cache && cache.bars) intrabars = buildIntrabars(pane, cache.bars);
     }
@@ -376,7 +378,7 @@ async function runFull(pane, inst) {  const st = state(pane, inst.id);
       /* ROUND143+144b: style overrides mutate the RUN-frame output, so they
          must land BEFORE the chart-frame view is derived (not after). */
       applyInstanceStyle(st.rt, inst.style);
-      st.rt.viewOut = rb.map ? remapOut(st.rt.out, rb.map, pane.bars.length) : null;
+      st.rt.viewOut = rb.map ? remapOut(st.rt.out, rb.map, displayBars(pane).length) : null;
     } catch (e) {
       st.status = 'error';
       st.errors = [{ code: e.code || 'RE', message: e.message || String(e), line: e.line || 0 }];
@@ -390,11 +392,11 @@ async function runFull(pane, inst) {  const st = state(pane, inst.id);
     /* ROUND78 perf: honest per-run timing — surfaces in the legend tooltip
        and Diagnostics (PineUI.debug) so the optimization work is measurable */
     st.lastRunMs = Math.round(performance.now() - t0);
-    st.lastRunBars = pane.bars.length;
+    st.lastRunBars = displayBars(pane).length;
     st.lastRunAt = Date.now();
     /* ROUND298: the history this pass consumed, for recomputePine's skip (see
        barSig at the top of this function). */
-    st.ranSig = barSig(rb && rb.bars ? rb.bars : pane.bars);
+    st.ranSig = barSig(rb && rb.bars ? rb.bars : displayBars(pane));
     /* ROUND279: a full pass replays history, so its alert tape is never live.
        Advance the cursor past everything that pass produced; only events from
        updateForming/pushNewBar (real ticks / new bars) reach the panel.
@@ -440,7 +442,7 @@ async function runFull(pane, inst) {  const st = state(pane, inst.id);
     const stillCurrent = rtMap(pane).get(inst.id) === st;
     if (st.pendingRerun) {
       st.pendingRerun = false;
-      const dataMoved = barSig(pane.bars) !== sigAtStart;
+      const dataMoved = barSig(displayBars(pane)) !== sigAtStart;
       if (stillCurrent && !st.superseded && dataMoved) runFull(pane, inst);
     }
     /* ROUND160: completion ends with one forced full-set repaint — without
@@ -460,9 +462,10 @@ function onTickPane(pane) {
   const last = _tickAt.get(pane) || 0;
   if (now - last < _tickEvery) return;
   _tickAt.set(pane, now);
-  const bars = pane.bars;
+  const bars = displayBars(pane);
   if (!bars.length) return;
-  const needsAnyM1 = Array.from(map.values()).some((st) => st.rt && st.rt.env.intrabars);
+  const nonTimePane = isNonTime(pane.style);
+  const needsAnyM1 = !nonTimePane && Array.from(map.values()).some((st) => st.rt && st.rt.env.intrabars);
   for (const [instId, st] of map) {
     if (!st.rt || st.status === 'error') continue;
     refreshXSymTicks(st.rt); // ROUND170/phase-1c: foreign-symbol live ticks into the forming aggregate
@@ -493,8 +496,15 @@ function onTickPane(pane) {
     }
     const eb = rb.bars;
     try {
-      if (st.rt.env.intrabars) refreshLastIntrabar(pane, st.rt.env.intrabars, (pane._pineM1 || {}).bars);
-      if (eb.length > (st.rt.totalBars || 0)) {
+      if (st.rt.env.intrabars && !nonTimePane) refreshLastIntrabar(pane, st.rt.env.intrabars, (pane._pineM1 || {}).bars);
+      if (nonTimePane) {
+        /* ROUND364: non-time units are stamped backwards from the last real
+           bar's time; any new real bar (or new unit) re-stamps the ENTIRE
+           synthetic axis, so an incremental forming/push would desync every
+           past unit. Re-run fully whenever the displayed history moved. */
+        if (st.ranSig !== barSig(eb)) { runFull(pane, { id: instId }); continue; }
+        st.rt.updateForming(eb);
+      } else if (eb.length > (st.rt.totalBars || 0)) {
         // a new bar arrived since the last run
         if (eb.length - 1 === (st.rt.totalBars || 0)) {
           st.rt.pushNewBar(eb);
@@ -515,7 +525,7 @@ function onTickPane(pane) {
          the tick feed below must see styled values. */
       const irec = (pane.pineScripts || []).find((x) => x.id === instId);
       applyInstanceStyle(st.rt, irec && irec.style);
-      st.rt.viewOut = rb.map ? remapOut(st.rt.out, rb.map, bars.length) : null;
+      st.rt.viewOut = rb.map ? remapOut(st.rt.out, rb.map, displayBars(pane).length) : null;
       st.status = 'ok';
     } catch (e) {
       st.status = 'error';
@@ -543,7 +553,7 @@ function recomputePine(pane) {
     const st = state(pane, inst.id);
     if (!st || st.scriptId !== inst.scriptId) {
       rebuild(pane, inst);
-    } else if (!pane.bars.length) {
+    } else if (!displayBars(pane).length) {
       // data gone (symbol switch): drop the runtime until bars return
       st.adapter.detach();
       rtMap(pane).delete(inst.id);
@@ -574,7 +584,10 @@ function recomputePine(pane) {
            actually means. Not the array identity: the feed appends live bars
            into the same array in place, so identity would wrongly skip a real
            new bar. No clock, nothing to tune. */
-        if (st.ranSig !== barSig(pane.bars)) runFull(pane, inst); // history reloaded
+        if (isNonTime(pane.style)) {
+          /* ROUND364: synthetic unit bars are the displayed history */
+          if (st.ranSig !== barSig(displayBars(pane))) runFull(pane, inst);
+        } else if (st.ranSig !== barSig(pane.bars)) runFull(pane, inst); // history reloaded
       }
     }
   }

@@ -26,6 +26,7 @@ import { sessionRegionEnds } from '../../../core/session-math.js';
 import { arrowHeight, magRange } from '../../../core/pine/arrow.js';
 import { drawKindOn } from '../../../core/pine/stdlib/objects.js';
 import { dashPattern, polylineCommands, applyCommands } from './pine-shape-path.js';
+import { displayBars } from './style-kinds.js'; /* ROUND364: drawn-axis bars */
 
 const LWC = window.LightweightCharts;
 try { Log.info('chart', 'pine-render-adapter ROUND136 gap-fix build loaded'); } catch (e) {}
@@ -280,7 +281,7 @@ class PineRenderAdapter {
 
   _buildSeries() {
     const pane = this.pane, rt = this.rt;
-    if (!rt || !pane.bars.length) return;
+    if (!rt || !displayBars(pane).length) return;
     const overlay = !(rt.meta && rt.meta.overlay === false);
     if (!overlay) this._ensureSub();
     const targetChart = this.sub ? this.sub.chart : pane.chart;
@@ -407,7 +408,7 @@ class PineRenderAdapter {
    */
   syncStructure() {
     const rt = this.rt;
-    if (!rt || !this.pane.bars.length) return;
+    if (!rt || !displayBars(this.pane).length) return;
     this._forcePaint = true; // ROUND78 perf
     const want = (this._out().plotsOrder || []).filter((k) => {
       const p = this._out().plots.get(k);
@@ -442,8 +443,8 @@ class PineRenderAdapter {
   refillAll() {
     this._forcePaint = true; // ROUND78 perf: full data swap the key cannot see
     const pane = this.pane, rt = this.rt;
-    if (!rt || !pane.bars.length) return;
-    const bars = pane.bars;
+    const bars = displayBars(pane);
+    if (!rt || !bars.length) return;
     for (const { s, key, isHist } of this.series) {
       const p = this._out().plots.get(key);
       if (!p) continue;
@@ -469,9 +470,10 @@ class PineRenderAdapter {
   updateLast() {
     this._forcePaint = true; // ROUND78 perf: tick-path mutation the key cannot see
     const pane = this.pane, rt = this.rt;
-    if (!rt || !pane.bars.length) return;
-    const b = pane.bars[pane.bars.length - 1];
-    const i = pane.bars.length - 1;
+    const bars = displayBars(pane);
+    if (!rt || !bars.length) return;
+    const b = bars[bars.length - 1];
+    const i = bars.length - 1;
     for (const { s, key } of this.series) {
       const p = this._out().plots.get(key);
       if (!p) continue;
@@ -517,7 +519,7 @@ class PineRenderAdapter {
       const s = this.sub
         ? (this.sub.firstSeries || (this.series[0] && this.series[0].s))
         : this.pane.series;
-      const bars = this.pane.bars;
+      const bars = displayBars(this.pane);
       const b = bars && bars.length ? bars[bars.length - 1] : null;
       if (!s || !b || !isFinite(b.close)) return '';
       const yA = s.priceToCoordinate(b.close);
@@ -837,7 +839,7 @@ class PineRenderAdapter {
    *  `bars[i]` (barcolor, bgcolor, plotshape/plotchar). ROUND302: _visRange()
    *  may now extend past the last bar (offset plots), which those cannot use. */
   _barRange() {
-    const n = this.pane.bars ? this.pane.bars.length : 0;
+    const n = displayBars(this.pane).length;
     const last = Math.max(0, n - 1);
     try {
       const lr = this.pane.chart.timeScale().getVisibleLogicalRange();
@@ -872,7 +874,7 @@ class PineRenderAdapter {
    *  in — they are extrapolated from the last bar at the chart's bar spacing,
    *  which is exactly where LWC places its forward margin. */
   _xAtSlot(i) {
-    const bars = this.pane.bars;
+    const bars = displayBars(this.pane);
     const n = bars ? bars.length : 0;
     if (i >= 0 && i < n) return this._xOf(this._barMs(bars[i].time));
     if (!n) return null;
@@ -892,7 +894,7 @@ class PineRenderAdapter {
        hidden script's bgcolor() survived every toggle AND every rebuild */
     if (!this._tfOn()) return;
     const pane = this.pane;
-    const bars = pane.bars;
+    const bars = displayBars(pane);
     if (!bars.length) return;
     const [from, to] = this._barRange();
     const r = this._paintRect(); // ROUND 74: wash stays inside the script's pane
@@ -923,7 +925,7 @@ class PineRenderAdapter {
        hide (previously barcolor/shapes checked the flag but boxes/labels
        kept painting after the eye toggle) */
     if (!this._tfOn()) return;
-    const bars = pane.bars;
+    const bars = displayBars(pane);
     const tfSec = App.tfById[pane.tf] ? App.tfById[pane.tf].sec : 60;
     const r = this._paintRect(); // ROUND 74: clip to the script's own pane
 
@@ -1572,7 +1574,7 @@ class PineRenderAdapter {
     /* region ends are keyed by bar TIME — pane.barTimes (numbers); pane.bars
        holds bar OBJECTS and would poison the day math with NaN */
     const times = (pane.barTimes && pane.barTimes.length) ? pane.barTimes
-      : (pane.bars || []).map((b) => b.time);
+      : displayBars(pane).map((b) => b.time);
     const tfSec = (App.tfById[pane.tf] || {}).sec || 60;
     /* ROUND88: region days follow the CHART timezone (the window the user
        entered); the map is keyed by WALL day, lookups convert the anchor */
@@ -1829,9 +1831,10 @@ class PineRenderAdapter {
     if (!this._tfOn()) { this.legEl.innerHTML = ''; return; }
     /* ROUND143: "Values in status line" off hides the pills like eye-off */
     if (!this._statusValues()) { this.legEl.innerHTML = ''; return; }
-    const bars = pane.bars;
+    const bars = displayBars(pane);
     let idx = bars.length - 1;
-    if (hoverTime != null && pane.barTimes.length) idx = U.nearestIndex(pane.barTimes, hoverTime);
+    if (hoverTime != null && pane.barTimes && pane.barTimes.length) idx = U.nearestIndex(pane.barTimes, hoverTime);
+    if (idx >= bars.length) idx = bars.length - 1;
     const parts = [];
     const colors = [];
     /* ROUND166 (TV "Inputs in status line", default on): input values lead

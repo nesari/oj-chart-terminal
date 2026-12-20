@@ -15,6 +15,7 @@ import { App } from '../../../core/state.js';
 import { Manager } from './manager.js';
 import { Toolbar } from './toolbar.js';
 import { UI } from '../drawing/ui.js';
+import { displayBars, isNonTime } from './style-kinds.js';
 
 const PALETTE = ['#f7c948', '#e91e63', '#9c27b0', '#00bcd4', '#ff9800'];
 
@@ -72,17 +73,50 @@ const PALETTE = ['#f7c948', '#e91e63', '#9c27b0', '#00bcd4', '#ff9800'];
   async function alignCompare(pane, c, preFetched) {
     let bars = preFetched;
     if (!bars) {
-      try { bars = await fetchBars(c.symbol, pane.tf); } catch (e) { bars = []; }
-      if (!bars.length) { removeCompare(pane, c.symbol, true); return; }
+      /* ROUND364: keep the source bars so a style/tick realign on a non-time
+         chart does not re-fetch the whole series from the provider each time.
+         A timeframe change invalidates the cache. */
+      if (c._bars && c._bars.length && c._barsTf === pane.tf) {
+        bars = c._bars;
+      } else {
+        try { bars = await fetchBars(c.symbol, pane.tf); } catch (e) { bars = []; }
+        if (!bars.length) { removeCompare(pane, c.symbol, true); return; }
+        c._bars = bars;
+        c._barsTf = pane.tf;
+      }
+    } else {
+      c._bars = bars;
+      c._barsTf = pane.tf;
     }
     c.tf = pane.tf;
     const map = new Map();
     for (const b of bars) map.set(b.time, b.close);
-    const main = pane.bars;
+    /* ROUND364: non-time styles draw synthetic units, NOT pane.bars. Reading
+       pane.bars here injected real timestamps the time scale did not contain,
+       which grew a second, jagged axis under the synthetic one. Align on the
+       displayed rows and look the compare close up on the same time grid. */
+    const nonTime = isNonTime(pane.style);
+    const main = displayBars(pane);
     if (!main.length) return;
+    const ts = ((App.tfById[pane.tf] || {}).sec) || 60;
+    const closeAt = (t) => {
+      const exact = map.get(t);
+      if (exact != null || !nonTime) return exact;
+      /* synthetic stamps sit on the tf grid anchored at the last real bar;
+         a weekend/hole can put one between two source bars, so take the
+         nearest source bar within two steps instead of dropping the point */
+      let lo = 0, hi = bars.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (bars[mid].time < t) lo = mid + 1; else hi = mid;
+      }
+      let best = bars[lo];
+      if (lo > 0 && Math.abs(bars[lo - 1].time - t) <= Math.abs(best.time - t)) best = bars[lo - 1];
+      return (best && Math.abs(best.time - t) <= ts * 2) ? best.close : null;
+    };
     let firstCmp = null;
     for (const b of main) {
-      const v = map.get(b.time);
+      const v = closeAt(b.time);
       if (v != null && firstCmp == null) firstCmp = v;
     }
     if (!firstCmp) { removeCompare(pane, c.symbol, true); return; }
@@ -90,7 +124,7 @@ const PALETTE = ['#f7c948', '#e91e63', '#9c27b0', '#00bcd4', '#ff9800'];
     const scale = mainFirst / firstCmp;
     const data = [];
     for (const b of main) {
-      const v = map.get(b.time);
+      const v = closeAt(b.time);
       if (v != null) data.push({ time: b.time, value: v * scale });
     }
     if (data.length < 2) { removeCompare(pane, c.symbol, true); return; }
@@ -225,13 +259,15 @@ const PALETTE = ['#f7c948', '#e91e63', '#9c27b0', '#00bcd4', '#ff9800'];
   };
 
   /* auto re-align after every main-data reload (symbol/tf change) */
+  Manager.realignCompares = async function (pane) {
+    if (!pane || !pane._compares || !pane._compares.length) return;
+    for (const c of pane._compares) { try { await alignCompare(pane, c); } catch (e) {} }
+  };
   if (Manager) {
     const prevLoad = Manager.loadBars;
     Manager.loadBars = async function (pane) {
       await prevLoad(pane);
-      if (pane && pane._compares && pane._compares.length) {
-        for (const c of pane._compares) { try { await alignCompare(pane, c); } catch (e) {} }
-      }
+      await Manager.realignCompares(pane);
     };
   }
 

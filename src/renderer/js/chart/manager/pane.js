@@ -237,7 +237,11 @@ import { loadBars, loadOlder } from './history.js';
       _histStrike: 0, _histMismatch: null, _histPoisonedAt: 0,
       /* manual price-axis zoom window (engine writes it; provider above reads it) */
       pz: { active: false, center: 0, span: 0 },
-      _shown: -1, _haLast: null, _renkoSize: null, _plines: {}, _bidLine: null, _askLine: null,
+      _shown: -1, _haPrev: null, _haLast: null, _renkoSize: null, _plines: {}, _bidLine: null, _askLine: null,
+      /* ROUND364: per-style derived caches (non-time drawn bars + HLC column
+         base / volume max / colours) so every consumer can index the DRAWN
+         axis from birth, not only after the first data pass. */
+      _ntBars: null, _ntSrcT: null, _colBase: null, _vcMaxVol: null, _hlcColors: null, _nontimeParam: null, _ntParamCache: null,
       els: { lgLogo, lgSym, lgMkt, lgTf, lgChg, lgOhlc, lgSpread, legend },
     };
     /* round 32 (TV parity): the price chart lives in the MAIN sub-pane; every
@@ -355,7 +359,14 @@ import { loadBars, loadOlder } from './history.js';
        _olderLoading; manual clicks go through the pill. */
     chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
       if (!r || pane._olderLoading || pane.loading) return;
-      if (r.from < 8) Manager.loadOlder(pane);
+      /* ROUND364: a style swap removes the old series before the new one is
+         added, and LWC emits a transient nonsensical range (e.g. [-79, 1]).
+         The old `r.from < 8` test read that as "user scrolled to the left edge"
+         and paged in 1000 extra bars on many style switches — rebuilding the
+         whole chart under the user (a visible jump on low timeframes) and
+         shifting every synthetic axis. Only a plausible in-data left-edge
+         window may auto-load. */
+      if (r.from < 8 && r.from >= -2 && r.to > 8) Manager.loadOlder(pane);
     });
 
     const ro = new ResizeObserver(() => {

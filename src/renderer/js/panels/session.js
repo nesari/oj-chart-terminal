@@ -38,6 +38,7 @@ import { App } from '../../../core/state.js';
 import { Manager } from '../chart/manager.js';
 import { UI } from '../drawing/ui.js';
 import { Replay } from './replay.js';
+import { isNonTime, resetStyleState } from '../chart/style-kinds.js';
 import { DAY, stitchBars, insertDayGaps, windowSec } from '../../../core/session-math.js';
 import { TZ } from '../../../core/timezone.js';
 import { Log } from '../../../core/logger.js';
@@ -274,7 +275,14 @@ function buildSeriesData(style, compact, withGaps) {
 
 function setSeriesWithGaps(pane, compact) {
   const style = pane.style || 'candles';
-  if (style === 'renko') { Manager.setPaneData(pane, compact); pane._sessWithGapTimes = null; pane._sessGapIdx = null; return; }
+  /* ROUND364: every non-time style draws synthetic units on its own axis —
+     the same path as renko (setPaneData rebuilds units + barTimes + state). */
+  if (isNonTime(style)) {
+    Manager.setPaneData(pane, compact);
+    pane._sessWithGapTimes = null;
+    pane._sessGapIdx = null;
+    return;
+  }
   const { bars: withGaps, gaps } = insertDayGaps(compact, GAP_BARS, SessionRange.shift());
   S.lastGaps = gaps;   // e2e-visible: series.data() silently drops whitespace rows
   /* ROUND87: the gap-INCLUSIVE time axis the series was fed — the render
@@ -294,8 +302,29 @@ function setSeriesWithGaps(pane, compact) {
   /* ROUND145: gated write (session gap rows are legal whitespace; a poisoned
      compact bar would otherwise surface only as a vendor stack) */
   const sdRows = buildSeriesData(style, compact, withGaps);
+  /* ROUND364: HLC carries a second LOW series that needs the same gap slots. */
+  let lowRows = null;
+  if (style === 'hlc') {
+    const ok = compact.filter((b) => b && isFinite(Number(b.time)) && isFinite(Number(b.high)) && isFinite(Number(b.low)) && isFinite(Number(b.close)));
+    lowRows = [];
+    const lowMapped = ok.map((b) => ({ time: Number(b.time), value: Number(b.low) }));
+    let li = 0;
+    for (const r of withGaps) {
+      if (Object.keys(r).length === 1) lowRows.push({ time: r.time });
+      else lowRows.push(lowMapped[li++]);
+    }
+  }
   if (Manager.seriesWriteOk) Manager.seriesWriteOk(pane, 'session-setData', sdRows);
   try { pane.series.setData(sdRows); } catch (e) {}
+  if (lowRows) {
+    try {
+      const low = Manager.ensureHlcLow(pane);
+      if (low) low.setData(lowRows);
+    } catch (e) {}
+  }
+  /* ROUND364: remember the per-style caches (column base, volume max, HLC
+     colours, HA prev/last) so live ticks update the forming row correctly. */
+  if (Manager.rememberStyleState) Manager.rememberStyleState(pane, style, compact, null, null);
   pane.barTimes = compact.map((b) => b.time);
   if (style === 'linemarkers' && pane.series.setMarkers) {
     try {
@@ -312,10 +341,6 @@ function setSeriesWithGaps(pane, compact) {
     pane.baseVal = compact.length ? compact[0].close : 0;
     try { pane.series.applyOptions({ baseValue: pane.baseVal }); } catch (e) {}
   }
-  if (style === 'heikin') {
-    const hd = Manager.seriesDataFor('heikin', compact);
-    pane._haLast = hd.length ? { open: hd[hd.length - 1].open, close: hd[hd.length - 1].close } : null;
-  }
 }
 
 /* re-apply the CURRENT pane.bars (compact) to the series with gap rows —
@@ -324,7 +349,7 @@ function setSeriesWithGaps(pane, compact) {
 function applySeries(pane) {
   if (!S.on || !pane || !pane.series || !pane.bars || !pane.bars.length) return;
   const style = pane.style || 'candles';
-  if (style === 'renko') return;   // renko path drew bricks without gaps
+  if (isNonTime(style)) return;   // non-time styles draw synthetic units without gaps
   try { setSeriesWithGaps(pane, pane.bars); } catch (e) { Log.warn('session', 'session series apply failed', e) }
 }
 
@@ -346,9 +371,9 @@ const BREAK_BARS = 3;
 function breaksOn(pane) {
   const S_ = (window.__app && window.__app.Settings && window.__app.Settings.conf) || {};
   if (S_.sessionBreaks === false) return false;
-  /* renko/price-based charts have no continuous time axis to break */
+  /* non-time/price-based charts have no continuous time axis to break */
   const st = (pane && pane.style) || 'candles';
-  return st !== 'renko';
+  return !isNonTime(st);
 }
 
 /** apply the break rows to the pane's series (idempotent, cheap to re-call) */
@@ -393,7 +418,7 @@ function applyPane(pane, compact) {
   if (!ok) { try { Manager.setPaneData(pane, compact); } catch (e) { Log.warn('session', 'session series fallback failed', e) } }
   /* BUG-007 invariant: pane.bars only AFTER the series accepted the data */
   pane.bars = compact;
-  pane.barTimes = compact.map((b) => b.time);
+  if (!isNonTime(pane.style || 'candles')) pane.barTimes = compact.map((b) => b.time);
   pane._shown = compact.length;
   Manager.recomputeIndicators(pane);
   Manager.recomputePine(pane);
@@ -404,7 +429,9 @@ function sessionEmpty(pane) {
   pane.replay = {};
   pane._olderDone = true;
   pane.bars = []; pane.barTimes = [];
+  resetStyleState(pane);
   try { pane.series.setData([]); } catch (e) {}
+  try { if (pane._hlcLow) pane._hlcLow.setData([]); } catch (e) {}
   pane._shown = 0;
   pane.nodataEl.classList.remove('hidden');
   Manager.recomputeIndicators(pane);

@@ -86,8 +86,10 @@ def main():
 
             # the calendar has to have loaded before anything is meaningful
             page.evaluate("() => window.__app.RightPanel.showTab('news')")
+            # ROUND364: >=1, not >=5 — news_calendar() is a rolling +/-48h window and a
+            # quiet weekend (e.g. Sunday UTC) legitimately carries only 3 events.
             page.wait_for_function(
-                "() => { const A = window.__app; return A.News && A.News.loaded && A.News.items.length >= 5; }",
+                "() => { const A = window.__app; return A.News && A.News.loaded && A.News.items.length >= 1; }",
                 timeout=30000)
             page.wait_for_timeout(500)
 
@@ -224,15 +226,25 @@ def main():
               const impactOrder = names();
               const afterN = A.News.visible().length;
               const imps = A.News.visible().slice(0, 5).map((e) => e.impact);
+              /* ROUND364: compare semantics, not "did it change" — on a quiet
+                 window the time order can already be impact order. */
+              const rank = A.NewsFilter.IMPACT_RANK || { high: 3, med: 2, low: 1 };
+              const vis = A.News.visible();
+              const ordered = vis.every((e, i) => {
+                if (!i) return true;
+                const a = vis[i - 1], b = e;
+                const d = (rank[a.impact] || 0) - (rank[b.impact] || 0);
+                return d > 0 || (d === 0 && Number(a.time) <= Number(b.time));
+              });
               sel.value = 'time';
               sel.dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise((r) => setTimeout(r, 300));
-              return { before, afterN, changed: JSON.stringify(timeOrder) !== JSON.stringify(impactOrder),
+              return { before, afterN, ordered, changed: JSON.stringify(timeOrder) !== JSON.stringify(impactOrder),
                        timeOrder, impactOrder, imps };
             }""")
             check('sorting keeps the same number of events',
                   srt.get('afterN') == srt.get('before'), [srt.get('afterN'), srt.get('before')])
-            check('impact sort reorders the list', srt.get('changed') is True, srt)
+            check('impact sort orders by impact then time', srt.get('ordered') is True, srt)
             # impact sort must start at the top tier
             check('impact sort puts a HIGH event first',
                   (srt.get('imps') or [''])[0] == 'high', srt.get('imps'))
