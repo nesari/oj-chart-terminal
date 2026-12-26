@@ -47,16 +47,31 @@ ADD_JS = """async ({name, src}) => {
   const pane = A.App.panes[0];
   const rec = A.PineScriptsStore.create(name, src);
   const inst = A.PineUI.add(pane, rec.id);
-  await A.PineUI.rebuild(pane, inst);
-  await new Promise((r) => setTimeout(r, 4000));
-  const st = A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === inst.id);
+  const stFor = () => A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === inst.id);
+  /* ROUND366: condition-based wait — no add + rebuild double pass and no 4s
+     fixed sleep. The old flow waited through a wall-clock window during which
+     a new live bar could already be appended to pane.bars. */
+  const deadline = Date.now() + 15000;
+  let st = stFor();
+  while (Date.now() < deadline) {
+    st = stFor();
+    if (st && st.status !== 'loading' && (pane._pineRunning || 0) === 0) break;
+    await new Promise((r) => setTimeout(r, 50));
+  }
   const out = { instId: inst.id, status: st ? st.status : 'no-st',
     errors: (st && st.errors) || [], vals: {}, idx: -1 };
-  if (st && st.rt && st.rt.out) {
-    const bars = pane.bars;
-    for (let i = bars.length - 2; i >= Math.max(0, bars.length - 12); i--) {
-      if (bars[i].open !== bars[i].close) { out.idx = i; break; }
+  if (st && st.status === 'ok' && st.rt && st.rt.out) {
+    /* ROUND366: read the bar from the RUNTIME's frame, not pane.bars. On a
+       slow runner a new forming bar can land in pane.bars before the runtime
+       processes its first tick, so the pane's second-to-last index is already
+       the just-closed bar while values[] there still holds the last processed
+       tick (observed: 0.54187 vs 1.08362/2 on CI). A bar 3..20 from the
+       runtime tail is long closed and its plot value is final. */
+    const bars = st.rt.bars || [];
+    for (let i = bars.length - 3; i >= Math.max(0, bars.length - 20); i--) {
+      if (bars[i] && bars[i].open !== bars[i].close) { out.idx = i; break; }
     }
+    if (out.idx < 0 && bars.length) out.idx = Math.max(0, bars.length - 3);
     if (out.idx >= 0) {
       for (const key of st.rt.out.plotsOrder) {
         const p = st.rt.out.plots.get(key);
