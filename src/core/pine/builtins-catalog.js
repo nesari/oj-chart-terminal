@@ -722,26 +722,40 @@ hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
 //@version=6
 indicator("Mass Index", overlay = false)
 length = input.int(25, "Length", minval = 1)
-// TV's fixed 9-bar EMA pair on the range, then a 'length'-bar SMA of their ratio.
+// TV's fixed 9-bar EMA pair on the range, summed over length bars (the 25-bar
+// sum is what puts the 27 "bulge" line in range). ROUND365: this used ta.sma,
+// which returned the ratio's mean (~1) and made the bulge line unreachable.
 span = high - low
 e1 = ta.ema(span, 9)
 e2 = ta.ema(e1, 9)
-plot(ta.sma(e2 == 0 ? na : e1 / e2, length), "Mass Index", color = #ff9800, linewidth = 2)
+plot(math.sum(e2 == 0 ? na : e1 / e2, length), "Mass Index", color = #ff9800, linewidth = 2)
 hline(27, "Bulge", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
 `),
   },
   {
     type: 'klinger', id: 'builtin:klinger', label: 'Klinger Oscillator', group: 'Oscillators', overlay: false,
-    params: {},
+    params: { fast: 'Fast Length', slow: 'Slow Length', signal: 'Signal Length' },
     source: SRC(`
 //@version=6
 indicator("Klinger Oscillator", overlay = false)
-// Volume force: the bar's position inside its range, signed by the HLC3 trend.
+// ROUND365 (TV parity): Volume Force uses the cumulative dm measure:
+//   VF = V * abs(2 * (dm/cm - 1)) * trend * 100
+// with trend = +1 on a rising HLC3 and -1 otherwise, dm = high - low, and
+// cm = cm[1] + dm while the trend is unchanged or dm[1] + dm on a flip.
+// The previous script divided dm by (high + low), losing cm and flipping the
+// scale; it also omitted the 13-period signal line.
+fast      = input.int(34, "Fast Length", minval = 1)
+slow      = input.int(55, "Slow Length", minval = 1)
+signalLen = input.int(13, "Signal Length", minval = 1)
 hlc   = hlc3
-trend = hlc > hlc[1] ? 1 : hlc < hlc[1] ? -1 : 0
+trend = hlc > hlc[1] ? 1.0 : -1.0
 dm    = high - low
-vf    = volume * math.abs(2 * (dm / (high + low)) - 1) * trend * 100
-plot(ta.ema(vf, 34) - ta.ema(vf, 55), "Klinger", color = #2962ff, linewidth = 2)
+var float cm = 0.0
+cm := trend == nz(trend[1], trend) ? nz(cm[1]) + dm : nz(dm[1], dm) + dm
+vf = volume * math.abs(2 * ((cm == 0 ? na : dm / cm) - 1)) * trend * 100
+ko = ta.ema(vf, fast) - ta.ema(vf, slow)
+plot(ko, "Klinger", color = #2962ff, linewidth = 2)
+plot(ta.ema(ko, signalLen), "Signal", color = #ff9800, linewidth = 1)
 hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
 `),
   },
@@ -897,15 +911,18 @@ plot(warm ? (dir == 1 ? up : dn) : na, "HalfTrend", color = dir == 1 ? #26a69a :
   },
   {
     type: 'chandelier', id: 'builtin:chandelier', label: 'Chandelier Exit', group: 'Trend', overlay: true,
-    params: { length: 'Length', mult: 'Multiplier' },
+    params: { length: 'Length', atrLength: 'ATR Length', mult: 'Multiplier' },
     source: SRC(`
 //@version=6
 indicator("Chandelier Exit", overlay = true)
-length = input.int(22, "Length", minval = 1)
-mult   = input.float(3.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
-atr     = mult * ta.atr(length)
-longStop  = ta.highest(close, length) - atr
-shortStop = ta.lowest(close, length) + atr
+// ROUND365 (TV parity): the exit rails trail the HIGHEST HIGH / LOWEST LOW,
+// not the highest/lowest close, and the ATR has its own length input.
+length    = input.int(22, "Length", minval = 1)
+atrLength = input.int(22, "ATR Length", minval = 1)
+mult      = input.float(3.0, "Multiplier", minval = 0.1, maxval = 10.0, step = 0.1)
+atr       = mult * ta.atr(atrLength)
+longStop  = ta.highest(high, length) - atr
+shortStop = ta.lowest(low, length) + atr
 plot(longStop, "Long Stop", color = #26a69a, linewidth = 2, style = plot.style_linebr)
 plot(shortStop, "Short Stop", color = #ef5350, linewidth = 2, style = plot.style_linebr)
 `),
@@ -919,12 +936,19 @@ indicator("Squeeze Momentum", overlay = false)
 length = input.int(20, "Length", minval = 2)
 bbMult = input.float(2.0, "BB Mult", minval = 0.1, step = 0.1)
 kcMult = input.float(1.5, "KC Mult", minval = 0.1, step = 0.1)
-[bbU, bbM, bbL] = ta.bb(close, length, bbMult)
-[kcM, kcU, kcL] = ta.kc(close, length, kcMult)
-// The squeeze is BB strictly INSIDE KC. The momentum is the regression of
-// close minus the midpoint of the highest/lowest window — TV's formula.
+// ROUND365 (TV parity — Squeeze Momentum Indicator): BB and KC both use an SMA
+// basis; the KC range is SMA(tr) (useTrueRange on); momentum is the regression
+// of close minus avg(avg(highest(high), lowest(low)), sma(close)).
+basis  = ta.sma(close, length)
+dev    = bbMult * ta.stdev(close, length)
+bbU    = basis + dev
+bbL    = basis - dev
+rangema = ta.sma(ta.tr, length)
+kcU    = basis + rangema * kcMult
+kcL    = basis - rangema * kcMult
 sq  = bbU < kcU and bbL > kcL
-mom = ta.linreg(close - (ta.sma(high, length) + ta.sma(low, length)) / 2, length, 0)
+mid = math.avg(math.avg(ta.highest(high, length), ta.lowest(low, length)), ta.sma(close, length))
+mom = ta.linreg(close - mid, length, 0)
 plot(mom, "Momentum", style = plot.style_columns, color = mom >= 0 ? #26a69a : #ef5350)
 plot(sq ? 0 : na, "Squeeze", style = plot.style_circles, color = #ff9800)
 `),
@@ -1451,7 +1475,9 @@ var float fish = 0.0
 hh = ta.highest(hlc, length)
 ll = ta.lowest(hlc, length)
 // Normalise hl2 into -1..1, smooth it, then map through the Fisher transform.
-v := hh == ll ? 0.66 * nz(v[1]) : 0.66 * ((hlc - ll) / (hh - ll) - 0.5) + 0.67 * 0.66 * nz(v[1])
+// ROUND365 (TV/Ehlers): the recursion is 0.67 * v[1]; the old script multiplied
+// an extra 0.66 into it, damping the oscillator by a third.
+v := hh == ll ? 0.66 * nz(v[1]) : 0.66 * ((hlc - ll) / (hh - ll) - 0.5) + 0.67 * nz(v[1])
 // the transform is only defined on (-1, 1); clamp so a 1.0 sample cannot divide by zero
 vc = math.max(math.min(v, 0.999), -0.999)
 fish := 0.5 * math.log((1 + vc) / (1 - vc)) + 0.5 * nz(fish[1])
@@ -1479,11 +1505,15 @@ hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
     source: SRC(`
 //@version=6
 indicator("Correlation", overlay = false)
+// ROUND365 (TV parity): TradingView's Correlation Coefficient compares the
+// chart with a SECOND instrument (Symbol input, default SPY on TV). The old
+// script correlated close with close[1] — autocorrelation pinned near +1 that
+// never said anything about the market. The default here is XAUUSD because
+// MT5 broker feeds are not guaranteed to carry SPY; any broker symbol works.
+sym    = input.symbol("XAUUSD", "Symbol")
 length = input.int(20, "Length", minval = 2)
-// Pearson correlation of the candle BODY direction against the previous close:
-// a self-contained pair, so the indicator needs no second symbol feed. +1 means
-// the market is moving in a straight line, 0 means noise.
-plot(ta.correlation(close, close[1], length), "Correlation", color = #ab47bc, linewidth = 2)
+ref    = request.security(sym, timeframe.period, close, ignore_invalid_symbol = true)
+plot(ta.correlation(close, ref, length), "Correlation", color = #ab47bc, linewidth = 2)
 hline(0, "Zero", color = color.new(#b2b5be, 70), linestyle = hline.style_dashed)
 hline(1, "Perfect", color = color.new(#b2b5be, 85), linestyle = hline.style_dotted)
 `),

@@ -52,13 +52,30 @@ function makeBars(n) {
   return bars;
 }
 const BARS = makeBars(5000);
+/* ROUND365: the Correlation indicator compares the chart with a second
+   instrument (request.security); this partner series is deliberately on a
+   different rhythm so the coefficient is not ~1. */
+function makePartnerBars(n) {
+  const bars = [];
+  let px = 2000;
+  for (let i = 0; i < n; i++) {
+    px = 2000 + Math.sin(i / 4.3 + 1.1) * 1.2 + Math.sin(i / 1.7 + 1.1) * 0.45;
+    const o = i ? bars[i - 1].close : px;
+    bars.push({ time: 1790600400 + i * 60, open: o, high: Math.max(o, px) + 0.5,
+      low: Math.min(o, px) - 0.5, close: px, volume: 100 + (i % 7) });
+  }
+  return bars;
+}
+const PARTNER_BARS = makePartnerBars(5000);
 /* the last closed bar's close, for price-scale sanity checks */
 const R_BAR_CLOSE = BARS[BARS.length - 2].close;
 
 const run = (src, opts) => {
+  const { symBars, ...instOpts } = opts || {};
   const c = compile(src);
   if (!c.ok) return { compileError: c.errors.map((e) => e.message).join(' | ') };
-  const rt = c.createInstance({ tfSec: 60, symbol: 'EURUSD', mintick: 0.01, serverOffSec: 0, ...(opts || {}) });
+  const rt = c.createInstance({ tfSec: 60, symbol: 'EURUSD', mintick: 0.01, serverOffSec: 0, ...instOpts });
+  if (symBars) rt.env.symBars = symBars;
   rt.runAll(BARS);
   const byTitle = new Map();
   for (const k of rt.out.plotsOrder) {
@@ -84,10 +101,10 @@ const run = (src, opts) => {
   };
 };
 
-const runBuiltin = (type) => {
+const runBuiltin = (type, opts) => {
   const def = BUILTIN_BY_TYPE.get(type);
   if (!def) throw new Error('no such builtin: ' + type);
-  return { def, ...run(def.source) };
+  return { def, ...run(def.source, opts) };
 };
 
 /* ======================================================= 1. ENGINE FIXES == */
@@ -184,7 +201,9 @@ for (const t of NEW_TYPES.concat(WAVE2, AUTO)) {
 
 const R = {};
 for (const t of NEW_TYPES.concat(WAVE2, AUTO)) {
-  const r = runBuiltin(t);
+  const r = runBuiltin(t, t === 'correlation'
+    ? { symBars: { 'XAUUSD|60': PARTNER_BARS } }
+    : undefined);
   R[t] = r;
   ok(!r.compileError, t + ' compiles' + (r.compileError ? ' -> ' + r.compileError : ''));
   ok(!r.compileError && r.errors.length === 0,
@@ -354,10 +373,10 @@ for (const t of NEW_TYPES.concat(WAVE2, AUTO)) {
   ok(bop != null && Math.abs(bop) <= 1 + 1e-9, 'BOP is a normalised body, inside -1..1', bop);
 }
 
-/* ---- Mass Index: a ratio of two EMAs of the SAME series ---- */
+/* ---- Mass Index: 25-bar SUM of EMA9(range)/EMA9(EMA9(range)) (ROUND365) ---- */
 {
   const mi = R.massindex.at('Mass Index');
-  ok(mi != null && mi > 0.5 && mi < 3.0, 'Mass Index sits near 1 (e1/e2 of one series)', mi);
+  ok(mi != null && mi > 10 && mi < 60, 'Mass Index is on the 25-bar sum scale (~25, bulge line 27)', mi);
 }
 
 /* ---- Elder Ray: bull/bear are the bar's extremes around the EMA ---- */
@@ -438,15 +457,16 @@ console.log('\n[3] phase-9 wave 2 obeys its own identities');
     'HalfTrend stays a price of the right magnitude', tail.slice(-2));
 }
 
-/* ---- Chandelier: long/high - ATR, short/low + ATR, with the SAME ATR ---- */
+/* ---- Chandelier: highest HIGH / lowest LOW - ATR (ROUND365 TV parity) ---- */
 {
   const ls = R.chandelier.at('Long Stop'), ss = R.chandelier.at('Short Stop');
   ok(ls != null && ss != null, 'both chandelier stops exist', [ls, ss]);
   /* Read the window that ENDS at the bar `at()` reports (N-2): the script's
      series is indexed to that bar, not to the forming one. */
   const i = BARS.length - 2;
-  const closes = BARS.slice(i - 21, i + 1).map((b) => b.close);
-  const winHi = Math.max(...closes), winLo = Math.min(...closes);
+  const win = BARS.slice(i - 21, i + 1);
+  const winHi = Math.max(...win.map((b) => b.high));
+  const winLo = Math.min(...win.map((b) => b.low));
 
   /* `offLong == offShort` alone is NOT enough: swapping HIGHEST/LOWEST keeps the
      two offsets equal, because both sides just trade places. The test therefore
@@ -458,7 +478,7 @@ console.log('\n[3] phase-9 wave 2 obeys its own identities');
 
   const offLong = winHi - ls;
   const offShort = ss - winLo;
-  /* longStop = HIGHEST(close,22) - 3*ATR, shortStop = LOWEST(close,22) + 3*ATR */
+  /* longStop = HIGHEST(high,22) - 3*ATR, shortStop = LOWEST(low,22) + 3*ATR */
   ok(near(offLong, 3 * atrv, 1e-6),
     'the long stop is the window HIGH minus 3*ATR', { off: offLong, want: 3 * atrv });
   ok(near(offShort, 3 * atrv, 1e-6),
@@ -657,12 +677,21 @@ console.log('\n[3] phase-9 wave 2 obeys its own identities');
   ok(Math.abs(v) < 20, 'COG is measured in BARS, not price', v);
 }
 
-/* ---- Correlation: a Pearson coefficient ---- */
+/* ---- Correlation: Pearson of chart close vs the second symbol (ROUND365) ---- */
 {
   const v = R.correlation.at('Correlation');
   ok(v != null && v >= -1.0001 && v <= 1.0001, 'correlation is a coefficient in -1..1', v);
-  /* close vs close[1] on a smooth series is strongly positive */
-  ok(v != null && v > 0, 'a trending series correlates positively with its own lag', v);
+  const end = BARS.length - 2;
+  const xs = [], ys = [];
+  for (let i = end - 19; i <= end; i++) { xs.push(BARS[i].close); ys.push(PARTNER_BARS[i].close); }
+  const mx = xs.reduce((a, b) => a + b, 0) / 20, my = ys.reduce((a, b) => a + b, 0) / 20;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let k = 0; k < 20; k++) {
+    const dx = xs[k] - mx, dy = ys[k] - my;
+    sxy += dx * dy; sxx += dx * dx; syy += dy * dy;
+  }
+  const want = sxy / Math.sqrt(sxx * syy);
+  ok(near(v, want, 1e-6), 'correlation equals Pearson(close, partner close, 20)', { got: v, want });
 }
 
 /* ---- Divergence: an oscillator plus sparse pivot markers ---- */

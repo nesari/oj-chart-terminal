@@ -847,25 +847,28 @@ def audit(kind, r):
             ok(kind, 'Coppock is percent-change scale (%.2f)' % v)
 
     elif kind == 'massindex':
-        # Mass Index is a RATIO of two EMAs of the same series, so it hovers
-        # around 1. A value far from 1 means the numerator/denominator were
-        # mixed up or the SMA of the ratio was taken over the wrong window.
+        # ROUND365 (TV parity): Mass Index is the 25-bar SUM of
+        # EMA9(range)/EMA9(EMA9(range)) — the ratio averages ~1, so the sum sits
+        # near 25 and the 27 bulge line is reachable. A value near 1 means the
+        # old ta.sma-of-ratio formula came back.
         v = L.get('Mass Index')
         if v is None:
             bug(kind, 'no Mass Index value', v)
-        elif not (0.5 <= v <= 3.0):
-            bug(kind, 'Mass Index is implausibly far from 1 (ratio of two EMAs)', v)
+        elif not (10.0 <= v <= 60.0):
+            bug(kind, 'Mass Index is not on the 25-bar sum scale (~25, bulge 27)', v)
         else:
-            ok(kind, 'Mass Index sits near 1 (%.3f)' % v)
+            ok(kind, 'Mass Index is on the 25-bar sum scale (%.3f)' % v)
 
     elif kind == 'klinger':
-        # An EMA(34) - EMA(55) difference of the same volume force: bounded in
-        # practice by the force magnitude, positive here, never a price.
+        # EMA(34) - EMA(55) of the volume force plus its EMA(13) signal line.
         v = L.get('Klinger')
+        sg = L.get('Signal')
         if v is None:
             bug(kind, 'no Klinger value', v)
+        elif sg is None:
+            bug(kind, 'Klinger has no Signal line', sg)
         else:
-            ok(kind, 'Klinger has a value (%.2f)' % v)
+            ok(kind, 'Klinger and its signal line have values (%.2f / %.2f)' % (v, sg))
 
     elif kind == 'bop':
         # BOP = mean((close-open)/(high-low)): a normalised body, so -1..1.
@@ -994,7 +997,8 @@ def audit(kind, r):
         if ls is None or ss is None:
             bug(kind, 'missing Long/Short Stop', [ls, ss])
             return
-        # longStop = HIGHEST(close,22) - 3*ATR and shortStop = LOWEST(close,22) + 3*ATR.
+        # ROUND365 (TV parity): longStop = HIGHEST(HIGH,22) - 3*ATR and
+        # shortStop = LOWEST(LOW,22) + 3*ATR (was highest/lowest CLOSE).
         # The two stops are NOT ordered in general: when the 22-bar range is
         # smaller than 6*ATR (a quiet market, which is exactly when a chandelier
         # exit matters) the bands CROSS and the long stop sits above the short
@@ -1012,8 +1016,9 @@ def audit(kind, r):
         # The window must be the script's OWN 22 bars, not the 30-bar facts: the
         # extremes of a 30-bar window are different numbers, which is what made
         # the first version of this check fail on five correct runs.
-        win22 = f['closes'][-22:]
-        hi22, lo22 = max(win22), min(win22)
+        win22 = f['win'][-22:]
+        hi22 = max(w['h'] for w in win22)
+        lo22 = min(w['l'] for w in win22)
         bandLong = hi22 - ls
         bandShort = ss - lo22
         if abs(bandLong - bandShort) > max(1e-6, abs(bandLong) * 1e-6):
@@ -1180,6 +1185,8 @@ def audit(kind, r):
             ok(kind, 'COG is a bar-count scale value (%.2f)' % v)
 
     elif kind == 'correlation':
+        # ROUND365: chart close vs the selected second symbol (default XAUUSD),
+        # fetched through request.security; still a -1..1 coefficient.
         v = L.get('Correlation')
         if v is None or not (-1.0001 <= v <= 1.0001):
             bug(kind, 'correlation outside -1..1', v)

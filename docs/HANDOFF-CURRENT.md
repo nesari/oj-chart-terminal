@@ -3,8 +3,8 @@
 > آخرین به‌روزرسانی: ۲۰۲۶-۱۲-۲۰ | نسخه: **1.9.299** | HEAD: `82c68db`
 
 > **نقشهٔ راه ۱۴ فازی کامل شد، گیت E2E تثبیت شد، و فهرست گیت کامل شد.** همهٔ
-> فازهای ۰ تا ۱۳ (با ۱۲الف–۱۲د) پیاده و ریلیز شده‌اند: واحد **236/236**،
-> `check:e2e` **24/24**، `check:e2e:panels` **45/45**، آدیت **۷۷ اندیکاتور /
+> فازهای ۰ تا ۱۳ (با ۱۲الف–۱۲د) پیاده و ریلیز شده‌اند: واحد **237/237**،
+> `check:e2e` **24/24**، `check:e2e:panels` **45/45**، `check:e2e:historical` **99/99**، آدیت **۷۷ اندیکاتور /
 > ۲۰۹ چک**، پوشش هسته **۹۱.۹٪**.
 >
 > - **۱.۹.۲۸۱:** الگوی «sleep ثابت بعد از اکشن» از ۲۰ سوئیت حذف شد و یک باگ
@@ -273,6 +273,48 @@
 >   سنجیده می‌شود).
 >   **گیت‌ها:** `verify` **۲۳۶/۲۳۶** (+ mt5 **۳۴/۳۴**) · `check:e2e` **۲۴/۲۴** ·
 >   `check:e2e:panels` **۴۵/۴۵** · `check:e2e:historical` **۹۹/۹۹**.
+> - **۱.۹.۳۰۰ — آدیت کامل اپ با TradingView؛ شش فرمول اندیکاتور و `ta.kc` رفع شد.**
+>   آدیت‌های زندهٔ قبلی (`audit_core_chart_tv`، `audit_app_sweep`،
+>   `audit_left_toolbar`، `audit_app_deep` و `audit_r303_indicator_math` با
+>   **۷۷ اندیکاتور / ۲۰۹ چک**) همه صفر finding بودند، ولی آن‌ها فقط سیم‌کشی و
+>   identity را می‌سنجند. مقایسهٔ تک‌تک ۷۷ اسکریپت کاتالوگ با صفحات رسمی
+>   راهنمای TradingView شش فرمول غلط و یک باگ موتور پیدا کرد:
+>   **(۱) Mass Index** به‌جای `math.sum` نسبت دو EMA، `ta.sma` می‌گرفت (مقدار
+>   ~۱ و خط bulge=27 غیرقابل‌دسترس)؛ حالا جمع ۲۵ کندلی (~۲۵).
+>   **(۲) Klinger** مخرج را `high+low` می‌گرفت، روند ۰/±۱ داشت و سیگنال ۱۳ نداشت؛
+>   حالا `dm=high-low`، `cm` تجمعی، روند ±۱، `VF=V*abs(2*(dm/cm-1))*trend*100` و
+>   `Signal=EMA13(Klinger)`.
+>   **(۳) Chandelier Exit** سقف/کف را از **close** می‌گرفت و ATR را با همان
+>   length؛ حالا `HIGHEST(high, length) - mult*ATR` و `LOWEST(low, length) +
+>   mult*ATR` با ورودی جدا `atrLength` (پیش‌فرض ۲۲، هم‌راستا با رفتار قبلی).
+>   **(۴) Ehlers Fisher** جملهٔ بازگشتی را `0.67*0.66*nz(v[1])` می‌زد؛ حالا
+>   `0.67*nz(v[1])` طبق فرمول Ehlers/TV.
+>   **(۵) Squeeze Momentum** میانگین را از `sma(high)/sma(low)` و باند KC را از
+>   `ta.kc` می‌گرفت؛ حالا `linreg(close - avg(avg(highest(high,length),
+>   lowest(low,length)), sma(close,length)), length, 0)` و باند KC با
+>   `SMA(tr)` (useTrueRange) — فرمول Squeeze Momentum Indicator.
+>   **(۶) Correlation** خودهمبستگی `close` با `close[1]` (~+۱) بود؛ حالا نماد دوم
+>   را با `input.symbol` (پیش‌فرض XAUUSD چون فیدهای MT5 همیشه SPY ندارند) و
+>   `request.security(..., close, ignore_invalid_symbol=true)` می‌خواند و
+>   Pearson واقعی دو نماد را می‌دهد.
+>   **(۷) موتور `ta.kc`** پایهٔ SMA داشت؛ طبق Keltner/Raschke حالا پایهٔ **EMA**
+>   است (`ta.ema` + باند ATR) و مرجع `kcRef` در `test_round154_ta2` هم اصلاح شد.
+>   **گیت جدید:** `tests/unit/test_round365_tv_parity.mjs` (**۳۵ چک**) با مرجع
+>   مستقل JS برای هر هفت مورد و compile همهٔ ۷۷ اسکریپت؛ انتظارهای قدیمی
+>   `test_round341_indicator_wave` و `audit_r303_indicator_math` به فرمول‌های
+>   درست TV به‌روز شدند. `docs/INDICATORS-VS-TV.md` و هشدار تاریخی
+>   `TV-PARITY-AUDIT-R304.md` هم به‌روزرسانی شدند. تقریب‌های شناخته‌شده (نه باگ
+>   ریاضی) در گزارش و سند ثبت شدند: Volume Candles (ارتفاع به‌جای ضخامت بدنه)،
+>   POC تقریبی volumeprofile، نبود تشخیص واگرایی واقعی در divergence،
+>   confidence سادهٔ supertrendai، halftrend/ابزارهای auto خودی، و سازنده‌های
+>   غیرزمانی close-محور.
+>   **تعمیر گیت:** `e2e_round155_tables.py` با sleepهای ثابت و `add` پیش‌فرض +
+>   `rebuild` بعدی، دو پاس کامل Wyckoff روی ۵۰۰۰ کندل را هم‌زمان اجرا می‌کرد و
+>   از سقف ۹۰ثانیه‌ای گیت رد می‌شد؛ حالا فلگ از همان ایجاد (`PineUI.add(...,
+>   inputs)`) داده می‌شود و انتظارها شرط‌محور poll می‌شوند (زنده ~۳۳ ثانیه، سبز).
+>   **گیت‌ها:** `verify` **۲۳۷/۲۳۷** (+ mt5 **۳۴/۳۴**) · `check:e2e` **۲۴/۲۴** ·
+>   `check:e2e:panels` **۴۵/۴۵** · `check:e2e:historical` **۹۹/۹۹** ·
+>   `audit_r303` **۲۰۹/۰**.
 > - **۱.۹.۲۹۸ — گپِ گزارش‌شدهٔ کاربر روی طلا M5 («کندل‌های ۹ دسامبر نیست، تا ۱۵
 >   دسامبر گپ») از کشِ چارت بود، نه از MT5.** شاهد از فایل واقعی
 >   `chart-cache/CapitalxtendLLC-MU/XAUUSD_M5.cdc`: ۲۵۱۳۲ کندل از ۴ آگوست تا ۱۵
@@ -841,7 +883,7 @@ npm run release -- --version X.Y.Z   # نسخه + changelog + تگ، همه با
 
 | مورد | وضعیت |
 |---|---|
-| `npm run verify` | ✅ 236/236 + mt5 (34) + smoke |
+| `npm run verify` | ✅ 237/237 + mt5 (34) + smoke |
 | E2E gate | ✅ 24/24 |
 | E2E panels gate | ✅ 45/45 |
 | E2E historical | ✅ 99 سوئیت — workflow شبانه، ۲ شارد |

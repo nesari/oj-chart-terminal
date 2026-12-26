@@ -110,8 +110,9 @@ function dmiRef(dl, al) {
   const dx = plus.map((p, i) => (p == null || minus[i] == null ? null : (100 * Math.abs(p - minus[i])) / (p + minus[i] === 0 ? 1 : p + minus[i])));
   return [plus, minus, rmaBatch(dx, al)];
 }
+/* ROUND365: TV/Keltner basis is an EMA (was SMA); bands stay ATR. */
 function kcRef(len, mult) {
-  const b = smaBatch(C, len), a = rmaBatch(trBatch(), len);
+  const b = emaBatch(C, len), a = rmaBatch(trBatch(), len);
   return [
     b,
     b.map((v, i) => (v == null || a[i] == null ? null : v + mult * a[i])),

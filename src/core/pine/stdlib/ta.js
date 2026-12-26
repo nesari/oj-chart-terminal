@@ -1073,12 +1073,12 @@ const taFns = {
     return [plus, minus, taFns.rma(sub(site, 'adx'), dx, AL)];
   },
 
-  /* Keltner Channels -> [basis, upper, lower]: SMA basis with ATR bands.
-     TV defaults (20, 2). */
+  /* Keltner Channels -> [basis, upper, lower]: EMA basis + ATR bands
+     (Raschke/TV; ROUND365 fixed the SMA basis). TV defaults (20, 2). */
   kc(site, src, length, mult) {
     const L = intLen(length, 20);
     const M = mult == null || isNA(mult) || !isFinite(num(mult)) ? 2 : num(mult);
-    const basis = taFns.sma(sub(site, 'b'), src, L);
+    const basis = taFns.ema(sub(site, 'b'), src, L);
     const atrv = taFns.atr(sub(site, 'a'), L);
     if (isNA(basis) || isNA(atrv)) return [NA, NA, NA];
     return [basis, pineNum(basis + M * atrv), pineNum(basis - M * atrv)];

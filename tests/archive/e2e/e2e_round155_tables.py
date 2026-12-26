@@ -41,32 +41,38 @@ def serve_http():
 ADD_JS = """async ({name, src, flagTitle}) => {
   const A = window.__app;
   const pane = A.App.panes[0];
-  const rec = A.PineScriptsStore.create(name, src);
-  const inst = A.PineUI.add(pane, rec.id);
-  // enable the dashboard flag like the Inputs dialog would
-  await new Promise((r) => setTimeout(r, 2500));
-  const st = A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === inst.id);
-  const defs = (st && st.inputDefs) || [];
+  /* ROUND365: pass the flag at creation like a saved layout, instead of
+     adding with defaults and rebuilding 2.5s later. The old flow left the
+     default full pass running while a second full pass started; on Wyckoff's
+     5000 bars the extra pass pushed the suite past the gate's 90s ceiling. */
+  const { compile } = await import('/core/pine/compile.js');
+  const c = compile(src);
+  const ci = c.ok ? c.collectInputs({
+    tfSec: (A.App.tfById[pane.tf] || {}).sec || 60, symbol: pane.symbol,
+    mintick: 0.00001, serverOffSec: 0,
+  }) : { ok: false };
+  const defs = (ci.ok && ci.inputs) || [];
   const def = defs.find((d) => d.title === flagTitle);
-  if (def) {
-    inst.inputs = inst.inputs || {};
-    inst.inputs[def.id] = true;
-    // ROUND155: like the dialog Ok path — inputs only take effect on rebuild
-    // (runFull reuses the runtime whose inputValues were fixed at creation)
-    await A.PineUI.rebuild(pane, inst);
-  }
-  await new Promise((r) => setTimeout(r, 3500));
-  const st2 = A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === inst.id);
-  let engineCells = -1, engineStatus = 'no-rt', engineErr = '';
-  if (st2 && st2.rt && st2.rt.store && st2.rt.store.table) {
-    engineCells = 0;
-    for (const t of st2.rt.store.table.values()) {
-      for (const c of t.cells.values()) if (c.text) engineCells++;
+  const inputs = {};
+  if (def) inputs[def.id] = true;
+  const rec = A.PineScriptsStore.create(name, src);
+  const inst = A.PineUI.add(pane, rec.id, inputs);
+  return { instId: inst.id, flagFound: !!def };
+}"""
+
+ENGINE_JS = """(instId) => {
+  const A = window.__app;
+  const pane = A.App.panes[0];
+  const st = A.PineUI.debug(pane).find((s) => s.adapter && s.adapter.inst && s.adapter.inst.id === instId);
+  if (!st) return { status: 'missing', tables: 0, cells: 0, err: '' };
+  let cells = 0, tables = 0;
+  if (st.status === 'ok' && st.rt && st.rt.store && st.rt.store.table) {
+    for (const t of st.rt.store.table.values()) {
+      tables++;
+      for (const c of t.cells.values()) if (c.text) cells++;
     }
-    engineStatus = st2.status;
-    engineErr = JSON.stringify((st2.errors || []).slice(0, 1));
   }
-  return { instId: inst.id, flagFound: !!def, engineCells, engineStatus, engineErr };
+  return { status: st.status, tables, cells, err: JSON.stringify((st.errors || []).slice(0, 1)) };
 }"""
 
 TABLES_JS = """(instId) => {
@@ -83,6 +89,16 @@ EYE_JS = """(instId) => {
   const pane = A.App.panes[0];
   A.PineUI.toggleVisible(pane, instId);
 }"""
+
+
+def poll(fn, timeout=45.0, done=lambda v: True):
+    """Condition-based wait (ROUND365: no fixed sleep after an action)."""
+    deadline = time.time() + timeout
+    val = fn()
+    while not done(val) and time.time() < deadline:
+        time.sleep(0.2)
+        val = fn()
+    return val
 
 def main():
     threading.Thread(target=serve_http, daemon=True).start()
@@ -115,20 +131,22 @@ def main():
                 with open(os.path.join(corpus, f), encoding='utf-8') as fh:
                     src = fh.read()
                 r = page.evaluate(ADD_JS, {'name': name, 'src': src, 'flagTitle': flag})
-                print('    engine:', r.get('engineCells'), r.get('engineStatus'), str(r.get('engineErr'))[:160])
+                e = poll(lambda: page.evaluate(ENGINE_JS, r['instId']),
+                         timeout=45.0 if r['flagFound'] else 1.0,
+                         done=lambda v: (v['status'] == 'ok' and v['cells'] > 0) or v['status'] == 'error')
+                print('    engine:', e.get('cells'), e.get('status'), str(e.get('err'))[:160])
                 check(name + ' flag input found', r['flagFound'] is True, r)
-                t = page.evaluate(TABLES_JS, r['instId'])
+                dom = lambda: page.evaluate(TABLES_JS, r['instId'])
+                t = poll(dom, timeout=8.0, done=lambda v: v['n'] >= 1 and v['cells'] > 5)
                 check(name + ' tables in DOM', t['n'] >= 1, t)
                 check(name + ' cells rendered', t['cells'] > 5, t['cells'])
                 check(name + ' cells filled', t['filled'] > 5, t)
                 check(name + ' real text ("%s")' % needle, needle in t['texts'], t['texts'][:120])
                 page.evaluate(EYE_JS, r['instId'])
-                page.wait_for_timeout(1200)
-                t2 = page.evaluate(TABLES_JS, r['instId'])
+                t2 = poll(dom, timeout=5.0, done=lambda v: v['n'] == 0)
                 check(name + ' eye-off hides tables', t2['n'] == 0, t2)
                 page.evaluate(EYE_JS, r['instId'])
-                page.wait_for_timeout(1500)
-                t3 = page.evaluate(TABLES_JS, r['instId'])
+                t3 = poll(dom, timeout=5.0, done=lambda v: v['n'] >= 1 and v['cells'] > 5)
                 check(name + ' eye-on restores tables', t3['n'] >= 1, t3)
             check('zero page errors', len(errors) == 0, errors[:3])
             browser.close()
